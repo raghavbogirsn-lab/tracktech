@@ -1,4 +1,4 @@
-﻿generator client {
+generator client {
   provider = "prisma-client-js"
 }
 
@@ -793,4 +793,3 @@ model SavedPassenger {
 
   @@index([userId])
 }
-
