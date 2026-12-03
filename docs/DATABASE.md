@@ -19,8 +19,21 @@ All 35+ requested domain tables are implemented with primary keys, foreign keys,
 - Apply migrations locally: `npx prisma migrate dev`
 - Deploy migrations in staging/production: `npx prisma migrate deploy`
 
-## Switching to PostgreSQL in Production
+## Connected Supabase PostgreSQL Database (`pophkwwnopayiarhvsgj`)
 
-1. Provision a PostgreSQL instance and set `DATABASE_URL="postgresql://user:pass@host:5432/tracktech?schema=public"`.
-2. Update `datasource db { provider = "postgresql" }` in `backend/prisma/schema.prisma`.
-3. Generate fresh PostgreSQL migrations with `npx prisma migrate dev --name init_pg`.
+Track Tech includes a dedicated PostgreSQL schema (`backend/prisma/schema.postgres.prisma`) and initial migration (`backend/prisma/migrations_postgres/0001_init_tracktech/migration.sql`) already applied and seeded on Supabase project **`pophkwwnopayiarhvsgj`** (`ap-northeast-1`) with Row-Level Security (RLS) enabled across all 39 tables.
+
+### Switching Local Backend Runtime from SQLite to Supabase PostgreSQL
+
+1. Add your Supabase database password to `backend/.env`:
+   - `DATABASE_URL="postgresql://postgres.pophkwwnopayiarhvsgj:<DB_PASSWORD>@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"`
+   - `DIRECT_URL="postgresql://postgres:<DB_PASSWORD>@db.pophkwwnopayiarhvsgj.supabase.co:5432/postgres"`
+   - `SUPABASE_URL="https://pophkwwnopayiarhvsgj.supabase.co"`
+   - `SUPABASE_PUBLISHABLE_KEY="sb_publishable_JOPfSTR58KU-D46ozA4MNg_Zqv_EUgr"`
+2. Regenerate the Prisma Client for PostgreSQL and restart the backend:
+   ```powershell
+   cd backend
+   Copy-Item prisma/schema.postgres.prisma prisma/schema.prisma -Force
+   npx prisma generate
+   npm run build
+   ```
