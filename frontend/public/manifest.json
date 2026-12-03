@@ -1,0 +1,16 @@
+{
+  "name": "Track Tech — Smart Railway Journey Companion",
+  "short_name": "Track Tech",
+  "description": "Your Journey, Smarter, Safer and Simpler. Search trains, track live locations, find your coach, navigate stations, and receive smart boarding reminders.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0F2942",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
