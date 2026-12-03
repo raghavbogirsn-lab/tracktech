@@ -1,0 +1,796 @@
+﻿generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  directUrl = env("DIRECT_URL")
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// 1-5. USERS, PROFILES & RBAC
+// ==========================================
+
+model User {
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  phone               String?   @unique
+  passwordHash        String
+  fullName            String
+  isEmailVerified     Boolean   @default(false)
+  isPhoneVerified     Boolean   @default(false)
+  status              String    @default("ACTIVE") // ACTIVE, SUSPENDED, DEACTIVATED
+  lastLoginAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  profile             UserProfile?
+  userRoles           UserRole[]
+  bookings            Booking[]
+  journeyRecords      JourneyRecord[]
+  notifications       Notification[]
+  notificationPref    NotificationPreference?
+  reminderSchedules   ReminderSchedule[]
+  locationPermissions LocationPermissionRecord[]
+  foodOrders          FoodOrder[]
+  adminAuditLogs      AdminAuditLog[]
+  supportTickets      SupportTicket[]
+  savedStations       SavedStation[]
+  savedPassengers     SavedPassenger[]
+  otpVerifications    OtpVerification[]
+
+  @@index([email])
+  @@index([status])
+}
+
+model UserProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  dateOfBirth         String?
+  gender              String?
+  preferredLanguage   String   @default("en")
+  accessibilityNeeds  String?  // NONE, WHEELCHAIR, ELDERLY_ASSIST, VISUAL_AID
+  homeStationCode     String?
+  emergencyContact    String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  name        String           @unique // PASSENGER, ADMIN, SUPER_ADMIN, SUPPORT
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  userRoles   UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id              String           @id @default(cuid())
+  code            String           @unique // e.g., MANAGE_TRAINS, VIEW_AUDIT_LOGS
+  description     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  rolePermissions RolePermission[]
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model UserRole {
+  id        String   @id @default(cuid())
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+}
+
+model OtpVerification {
+  id        String   @id @default(cuid())
+  userId    String?
+  target    String   // email or phone
+  purpose   String   // REGISTER, LOGIN, PASSWORD_RESET
+  otpHash   String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([target, purpose])
+}
+
+// ==========================================
+// 6-9. STATIONS, PLATFORMS, FACILITIES & MAPS
+// ==========================================
+
+model Station {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  city            String
+  state           String
+  zone            String?  // CR, NR, WR, SR, SCR, etc.
+  latitude        Float
+  longitude       Float
+  elevationMeters Int?
+  totalPlatforms  Int      @default(1)
+  isJunction      Boolean  @default(false)
+  hasDetailedMap  Boolean  @default(false)
+  dataSource      String   @default("SEED_SAMPLE") // OFFICIAL, PARTNER, SEED_SAMPLE
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  platforms               StationPlatform[]
+  facilities              StationFacility[]
+  maps                    StationMap[]
+  sourceTrains            Train[]                  @relation("SourceStation")
+  destinationTrains       Train[]                  @relation("DestinationStation")
+  routeStops              TrainRoute[]
+  coachStoppingPositions  CoachStoppingPosition[]
+  originBookings          Booking[]                @relation("BookingSource")
+  destBookings            Booking[]                @relation("BookingDest")
+  boardingJourneys        JourneyRecord[]
+  foodPartners            FoodPartner[]
+  savedByUsers            SavedStation[]
+
+  @@index([code])
+  @@index([name])
+  @@index([city])
+}
+
+model StationPlatform {
+  id              String   @id @default(cuid())
+  stationId       String
+  platformNumber  String
+  lengthMeters    Int      @default(600)
+  directionLabel  String?  // e.g., "Northbound / Towards Delhi"
+  isAccessible    Boolean  @default(true)
+  hasEscalator    Boolean  @default(false)
+  hasLift         Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  station         Station  @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@unique([stationId, platformNumber])
+  @@index([stationId])
+}
+
+model StationFacility {
+  id              String   @id @default(cuid())
+  stationId       String
+  type            String   // TICKET_COUNTER, WAITING_ROOM, TOILET, FOOD_OUTLET, LIFT, ESCALATOR, FOB, ENTRANCE, EXIT, MEDICAL
+  name            String
+  platformNumber  String?
+  floorLevel      String   @default("GROUND") // GROUND, CONCOURSE, FOB
+  coordX          Float    // Normalized 0..1000 SVG/indoor map X
+  coordY          Float    // Normalized 0..1000 SVG/indoor map Y
+  isAccessible    Boolean  @default(true)
+  openHours       String   @default("24x7")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  station         Station  @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@index([stationId, type])
+}
+
+model StationMap {
+  id              String   @id @default(cuid())
+  stationId       String
+  mapVersion      String   @default("1.0")
+  isApproximate   Boolean  @default(true) // Explicitly distinguish verified indoor GIS vs approximate layout
+  mapType         String   @default("INTERACTIVE_SVG") // INTERACTIVE_SVG, GEOJSON
+  geoJsonData     String   // JSON string containing nodes, edges, walkable corridors, lift edges, platform polygons
+  sourceLabel     String   @default("Track Tech Approximate Layout")
+  verifiedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  station         Station  @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@index([stationId])
+}
+
+// ==========================================
+// 10-15. TRAINS, ROUTES, SCHEDULES, LIVE & DELAY
+// ==========================================
+
+model Train {
+  id                   String   @id @default(cuid())
+  trainNumber          String   @unique
+  name                 String
+  category             String   // RAJDHANI, SHATABDI, VANDE_BHARAT, SUPERFAST, EXPRESS, MAIL, PASSENGER
+  sourceStationId      String
+  destinationStationId String
+  totalDistanceKm      Int
+  durationMinutes      Int
+  availableClasses     String   // Comma-separated e.g. "1A,2A,3A,SL"
+  baseFarePerKm        Float    @default(1.2)
+  dataSource           String   @default("SEED_SAMPLE")
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  sourceStation        Station                @relation("SourceStation", fields: [sourceStationId], references: [id])
+  destinationStation   Station                @relation("DestinationStation", fields: [destinationStationId], references: [id])
+  routes               TrainRoute[]
+  schedules            TrainSchedule[]
+  runningDays          TrainRunningDay[]
+  locations            TrainLocation[]
+  delayPredictions     TrainDelayPrediction[]
+  coachFormations      CoachFormation[]
+  bookings             Booking[]
+  journeyRecords       JourneyRecord[]
+
+  @@index([trainNumber])
+  @@index([name])
+}
+
+model TrainRoute {
+  id                 String   @id @default(cuid())
+  trainId            String
+  stationId          String
+  stopSequence       Int
+  arrivalTime        String?  // HH:MM
+  departureTime      String?  // HH:MM
+  haltMinutes        Int      @default(0)
+  dayNumber          Int      @default(1)
+  distanceFromSrcKm  Int      @default(0)
+  defaultPlatform    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  train              Train    @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  station            Station  @relation(fields: [stationId], references: [id])
+
+  @@unique([trainId, stopSequence])
+  @@unique([trainId, stationId])
+  @@index([trainId])
+  @@index([stationId])
+}
+
+model TrainSchedule {
+  id                 String   @id @default(cuid())
+  trainId            String
+  effectiveFrom      DateTime
+  effectiveTo        DateTime?
+  departureTime      String
+  arrivalTime        String
+  scheduleVersion    String   @default("2026-W1")
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  train              Train    @relation(fields: [trainId], references: [id], onDelete: Cascade)
+
+  @@index([trainId])
+}
+
+model TrainRunningDay {
+  id        String   @id @default(cuid())
+  trainId   String
+  dayOfWeek String   // MON, TUE, WED, THU, FRI, SAT, SUN
+  runs      Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  train     Train    @relation(fields: [trainId], references: [id], onDelete: Cascade)
+
+  @@unique([trainId, dayOfWeek])
+}
+
+model TrainLocation {
+  id                  String   @id @default(cuid())
+  trainId             String
+  journeyDate         String   // YYYY-MM-DD
+  currentStationCode  String?
+  lastStationCode     String?
+  nextStationCode     String?
+  latitude            Float?
+  longitude           Float?
+  speedKmph           Float?
+  delayMinutes        Int      @default(0)
+  status              String   @default("SCHEDULED") // SCHEDULED, RUNNING, DELAYED, ARRIVED, CANCELLED, UNAVAILABLE
+  sourceType          String   @default("DEMO_SIMULATED") // OFFICIAL_API, OPERATIONAL_UPDATE, DEMO_SIMULATED
+  isStale             Boolean  @default(false)
+  reportedAt          DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  train               Train    @relation(fields: [trainId], references: [id], onDelete: Cascade)
+
+  @@index([trainId, journeyDate])
+}
+
+model TrainDelayPrediction {
+  id                    String   @id @default(cuid())
+  trainId               String
+  targetStationCode     String
+  journeyDate           String
+  scheduledTime         String
+  officialEstimate      String?
+  predictedArrival      String
+  estimatedDelayMinutes Int
+  confidenceScore       Float    // 0.0 - 1.0
+  reasoning             String
+  methodologyLabel      String   @default("Track Tech Historical & Operational Estimation")
+  calculatedAt          DateTime @default(now())
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  train                 Train    @relation(fields: [trainId], references: [id], onDelete: Cascade)
+
+  @@index([trainId, journeyDate])
+}
+
+// ==========================================
+// 16-18. COACH FORMATIONS & STOPPING POSITIONS
+// ==========================================
+
+model CoachFormation {
+  id              String   @id @default(cuid())
+  trainId         String
+  effectiveDate   String?
+  rakeDirection   String   @default("FORWARD") // FORWARD, REVERSED
+  isVerified      Boolean  @default(false)
+  sourceLabel     String   @default("Sample Rake Composition")
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  train           Train    @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  coaches         Coach[]
+
+  @@index([trainId])
+}
+
+model Coach {
+  id                String   @id @default(cuid())
+  formationId       String
+  coachNumber       String   // e.g., ENG, GEN, S1, B1, B2, A1, H1
+  category          String   // ENGINE, GENERAL, SLEEPER, 3AC, 2AC, 1AC, CHAIR_CAR, EXEC_CHAIR, PANTRY, SLR
+  sequenceOrder     Int
+  totalSeats        Int      @default(72)
+  hasWheelchairAccess Boolean @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  formation         CoachFormation          @relation(fields: [formationId], references: [id], onDelete: Cascade)
+  stoppingPositions CoachStoppingPosition[]
+
+  @@unique([formationId, sequenceOrder])
+  @@index([formationId, coachNumber])
+}
+
+model CoachStoppingPosition {
+  id                String   @id @default(cuid())
+  coachId           String
+  stationId         String
+  platformNumber    String
+  zoneLabel         String   // e.g., "Section A", "Section B", "Coach Marker 12"
+  offsetMeters      Int      // Distance from platform front end
+  nearestFacility   String?  // e.g., "Foot Overbridge 2 / Lift"
+  isVerified        Boolean  @default(false)
+  lastUpdatedAt     DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  coach             Coach    @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  station           Station  @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@unique([coachId, stationId])
+  @@index([stationId, platformNumber])
+}
+
+// ==========================================
+// 19-22. BOOKINGS, PASSENGERS & JOURNEY TRACKING
+// ==========================================
+
+model Booking {
+  id                   String   @id @default(cuid())
+  bookingReference     String   @unique
+  pnrNumber            String?  @unique
+  userId               String
+  trainId              String
+  sourceStationId      String
+  destinationStationId String
+  journeyDate          String   // YYYY-MM-DD
+  travelClass          String   // 1A, 2A, 3A, SL, CC, EC, 2S
+  quota                String   @default("GN")
+  totalFare            Float
+  status               String   @default("INITIATED") // INITIATED, PENDING_PROVIDER, CONFIRMED, WAITLISTED, RAC, CANCELLED, FAILED
+  paymentStatus        String   @default("PENDING") // PENDING, AUTHORIZED, PAID, FAILED, REFUNDED
+  providerName         String   @default("IRCTC_AUTHORIZED_ADAPTER")
+  providerMode         String   @default("INTEGRATION_READY_DEMO") // LIVE_PROVIDER, INTEGRATION_READY_DEMO
+  providerRef          String?
+  idempotencyKey       String?  @unique
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  train                Train              @relation(fields: [trainId], references: [id])
+  sourceStation        Station            @relation("BookingSource", fields: [sourceStationId], references: [id])
+  destinationStation   Station            @relation("BookingDest", fields: [destinationStationId], references: [id])
+  passengers           BookingPassenger[]
+  paymentReferences    PaymentReference[]
+  journeyRecords       JourneyRecord[]
+
+  @@index([userId, status])
+  @@index([pnrNumber])
+}
+
+model BookingPassenger {
+  id              String   @id @default(cuid())
+  bookingId       String
+  name            String
+  age             Int
+  gender          String   // M, F, O
+  berthPreference String?  // LB, MB, UB, SL, SU, WS, NONE
+  assignedCoach   String?
+  assignedSeat    String?
+  currentStatus   String   @default("PENDING") // PENDING, CNF, RAC, WL, CAN
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  booking         Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+model JourneyRecord {
+  id                String   @id @default(cuid())
+  userId            String
+  bookingId         String?
+  trainId           String
+  boardingStationId String
+  journeyDate       String
+  scheduledDeparture String
+  coachNumber       String?
+  seatNumber        String?
+  platformNumber    String?
+  status            String   @default("UPCOMING") // UPCOMING, BOARDING_SOON, TRAIN_APPROACHING, JOURNEY_STARTED, COMPLETED, DELAYED, CANCELLED
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking           Booking?           @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  train             Train              @relation(fields: [trainId], references: [id])
+  boardingStation   Station            @relation(fields: [boardingStationId], references: [id])
+  trackingEvents    JourneyTracking[]
+  reminderSchedules ReminderSchedule[]
+
+  @@index([userId, status])
+  @@index([journeyDate])
+}
+
+model JourneyTracking {
+  id                  String   @id @default(cuid())
+  journeyId           String
+  userLatitude        Float?
+  userLongitude       Float?
+  distanceToStationKm Float?
+  estimatedTravelMin  Int?
+  stationWalkMin      Int?
+  bufferMinutes       Int      @default(15)
+  riskLevel           String   @default("ON_TIME") // ON_TIME, LEAVE_SOON, CRITICAL, AT_STATION
+  recordedAt          DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  journey             JourneyRecord @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+
+  @@index([journeyId])
+}
+
+// ==========================================
+// 23-26. NOTIFICATIONS, REMINDERS & PRIVACY
+// ==========================================
+
+model Notification {
+  id           String    @id @default(cuid())
+  userId       String?   // Null for broadcast operational announcements
+  journeyId    String?
+  type         String    // REMINDER, PLATFORM_CHANGE, DELAY_ALERT, CANCELLATION, BOOKING, FOOD_ORDER, ANNOUNCEMENT
+  title        String
+  message      String
+  channel      String    @default("IN_APP") // IN_APP, WEB_PUSH, EMAIL, SMS
+  deliveryStatus String  @default("SENT") // QUEUED, SENT, DELIVERED, FAILED
+  dedupeKey    String?   @unique
+  isRead       Boolean   @default(false)
+  scheduledFor DateTime?
+  sentAt       DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user         User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([type])
+}
+
+model NotificationPreference {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  enableInApp         Boolean  @default(true)
+  enableWebPush       Boolean  @default(true)
+  enableEmail         Boolean  @default(true)
+  enableSms           Boolean  @default(false)
+  platformChangeAlert Boolean  @default(true)
+  delayAlert          Boolean  @default(true)
+  boardingReminder    Boolean  @default(true)
+  reminderIntervals   String   @default("60,40,20,15,5") // Comma-separated minutes before departure
+  quietHoursStart     String?  // HH:MM
+  quietHoursEnd       String?  // HH:MM
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ReminderSchedule {
+  id                String    @id @default(cuid())
+  userId            String
+  journeyId         String
+  offsetMinutes     Int       // 60, 40, 20, 15, 5 or custom
+  scheduledTriggerAt DateTime
+  status            String    @default("PENDING") // PENDING, TRIGGERED, CANCELLED, ADJUSTED, FAILED
+  retryCount        Int       @default(0)
+  lastError         String?
+  triggeredAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  journey           JourneyRecord @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+
+  @@index([status, scheduledTriggerAt])
+  @@index([userId])
+}
+
+model LocationPermissionRecord {
+  id              String    @id @default(cuid())
+  userId          String
+  permissionState String    @default("NOT_ASKED") // NOT_ASKED, GRANTED, DENIED, MANUAL_ONLY
+  purposeAccepted Boolean   @default(false)
+  manualCity      String?
+  manualLatitude  Float?
+  manualLongitude Float?
+  retentionDays   Int       @default(7)
+  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ==========================================
+// 27-31. FOOD ORDERING & PAYMENT REFERENCES
+// ==========================================
+
+model FoodPartner {
+  id              String   @id @default(cuid())
+  stationId       String
+  name            String
+  cuisineType     String
+  rating          Float    @default(4.2)
+  minOrderAmount  Float    @default(99)
+  prepTimeMinutes Int      @default(20)
+  isDemoPartner   Boolean  @default(true)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  station         Station     @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  menuItems       FoodMenu[]
+  orders          FoodOrder[]
+
+  @@index([stationId])
+}
+
+model FoodMenu {
+  id            String   @id @default(cuid())
+  partnerId     String
+  itemName      String
+  description   String
+  category      String   // THALI, SNACKS, BEVERAGES, BIRYANI, SOUTH_INDIAN, COMBO
+  price         Float
+  isVegetarian  Boolean  @default(true)
+  isAvailable   Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  partner       FoodPartner     @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  orderItems    FoodOrderItem[]
+
+  @@index([partnerId])
+}
+
+model FoodOrder {
+  id                  String   @id @default(cuid())
+  orderReference      String   @unique
+  userId              String
+  partnerId           String
+  trainNumber         String
+  coachNumber         String
+  seatNumber          String
+  deliveryStationCode String
+  totalAmount         Float
+  status              String   @default("PLACED") // PLACED, CONFIRMED, PREPARING, DISPATCHED, DELIVERED, CANCELLED
+  isDemoOrder         Boolean  @default(true)
+  notes               String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user                User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  partner             FoodPartner     @relation(fields: [partnerId], references: [id])
+  items               FoodOrderItem[]
+
+  @@index([userId])
+}
+
+model FoodOrderItem {
+  id         String   @id @default(cuid())
+  orderId    String
+  menuItemId String
+  quantity   Int
+  unitPrice  Float
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  order      FoodOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem   FoodMenu  @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+}
+
+model PaymentReference {
+  id              String   @id @default(cuid())
+  bookingId       String
+  gatewayName     String   // RAZORPAY_ADAPTER, IRCTC_PG_ADAPTER, DEMO_SANDBOX
+  transactionRef  String   @unique
+  amount          Float
+  currency        String   @default("INR")
+  status          String   @default("PENDING") // PENDING, AUTHORIZED, CAPTURED, FAILED, REFUNDED
+  failureReason   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  booking         Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+// ==========================================
+// 32-35. INTEGRATIONS, AUDIT LOGS & SUPPORT
+// ==========================================
+
+model APIIntegration {
+  id               String   @id @default(cuid())
+  code             String   @unique // IRCTC_BOOKING, NTES_LIVE, PNR_ENQUIRY, MAPS_ROUTING, PUSH_NOTIFICATIONS, ECATERING
+  name             String
+  category         String   // RAILWAY_DATA, BOOKING, MAPPING, NOTIFICATION, FOOD
+  status           String   @default("PENDING_CREDENTIALS") // CONNECTED, DEGRADED, PENDING_CREDENTIALS, DISABLED
+  mode             String   @default("DEMO_FALLBACK") // LIVE, DEMO_FALLBACK
+  requiredEnvVars  String
+  lastSuccessAt    DateTime?
+  lastErrorMessage String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  logs             IntegrationLog[]
+}
+
+model IntegrationLog {
+  id            String   @id @default(cuid())
+  integrationId String
+  level         String   // INFO, WARN, ERROR
+  endpoint      String
+  statusCode    Int?
+  latencyMs     Int?
+  message       String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  integration   APIIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId, createdAt])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(cuid())
+  adminUserId String
+  action      String   // CREATE_TRAIN, UPDATE_STATION, PUBLISH_PLATFORM_CHANGE, etc.
+  entityType  String   // Train, Station, StationPlatform, CoachFormation, Notification, User, APIIntegration
+  entityId    String
+  summary     String
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  adminUser   User     @relation(fields: [adminUserId], references: [id])
+
+  @@index([adminUserId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model SupportTicket {
+  id          String   @id @default(cuid())
+  ticketRef   String   @unique
+  userId      String?
+  email       String
+  category    String   // BOOKING, LIVE_TRACKING, COACH_POSITION, STATION_NAV, ACCOUNT, OTHER
+  subject     String
+  description String
+  status      String   @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  adminReply  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([userId])
+}
+
+// ==========================================
+// PASSENGER SAVED PREFERENCES
+// ==========================================
+
+model SavedStation {
+  id        String   @id @default(cuid())
+  userId    String
+  stationId String
+  label     String?  // e.g., Home, Office, Frequent
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  station   Station  @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, stationId])
+}
+
+model SavedPassenger {
+  id              String   @id @default(cuid())
+  userId          String
+  fullName        String
+  age             Int
+  gender          String
+  berthPreference String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
