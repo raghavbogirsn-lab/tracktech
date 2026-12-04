@@ -50,22 +50,24 @@ export const trainService = {
       throw new BadRequestError('Source and destination stations cannot be the same', 'SAME_STATION');
     }
 
-    const trains = await prisma.train.findMany({
-      where: { isActive: true },
-      include: {
-        sourceStation: true,
-        destinationStation: true,
-        routes: {
-          include: { station: true },
-          orderBy: { stopSequence: 'asc' },
-        },
-        runningDays: true,
-        locations: {
-          orderBy: { reportedAt: 'desc' },
-          take: 1,
-        },
-      },
-    });
+    const trains = isSupabaseRestCatalogActive()
+      ? await supabaseCatalog.getSearchableTrains()
+      : await prisma.train.findMany({
+          where: { isActive: true },
+          include: {
+            sourceStation: true,
+            destinationStation: true,
+            routes: {
+              include: { station: true },
+              orderBy: { stopSequence: 'asc' },
+            },
+            runningDays: true,
+            locations: {
+              orderBy: { reportedAt: 'desc' },
+              take: 1,
+            },
+          },
+        });
 
     const dayCode = getDayOfWeekCode(query.date);
     const fromKey = query.from?.trim().toUpperCase();
@@ -201,34 +203,36 @@ export const trainService = {
   },
 
   async findTrainByIdOrNumber(idOrNumber: string) {
-    const train = await prisma.train.findFirst({
-      where: {
-        OR: [{ id: idOrNumber }, { trainNumber: idOrNumber.toUpperCase() }],
-      },
-      include: {
-        sourceStation: true,
-        destinationStation: true,
-        routes: {
-          include: { station: true },
-          orderBy: { stopSequence: 'asc' },
-        },
-        runningDays: true,
-        schedules: { where: { isActive: true } },
-        coachFormations: {
+    const train = isSupabaseRestCatalogActive()
+      ? await supabaseCatalog.getTrainFullByIdOrNumber(idOrNumber)
+      : await prisma.train.findFirst({
+          where: {
+            OR: [{ id: idOrNumber }, { trainNumber: idOrNumber.toUpperCase() }],
+          },
           include: {
-            coaches: {
-              orderBy: { sequenceOrder: 'asc' },
+            sourceStation: true,
+            destinationStation: true,
+            routes: {
+              include: { station: true },
+              orderBy: { stopSequence: 'asc' },
+            },
+            runningDays: true,
+            schedules: { where: { isActive: true } },
+            coachFormations: {
               include: {
-                stoppingPositions: {
-                  include: { station: true },
+                coaches: {
+                  orderBy: { sequenceOrder: 'asc' },
+                  include: {
+                    stoppingPositions: {
+                      include: { station: true },
+                    },
+                  },
                 },
               },
+              take: 1,
             },
           },
-          take: 1,
-        },
-      },
-    });
+        });
 
     if (!train) {
       throw new NotFoundError(`Train '${idOrNumber}' not found`, 'TRAIN_NOT_FOUND');
