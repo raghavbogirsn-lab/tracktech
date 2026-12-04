@@ -16,11 +16,34 @@ import trainRoutes from './routes/train.routes';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(helmet());
+  const allowedOrigins = new Set(
+    [
+      env.FRONTEND_URL,
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+      process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : '',
+      process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+        : '',
+    ].filter(Boolean)
+  );
   app.use(
     cors({
-      origin: [env.FRONTEND_URL, 'http://localhost:3000', 'http://127.0.0.1:3000'],
+      origin(origin, callback) {
+        if (
+          !origin ||
+          allowedOrigins.has(origin) ||
+          /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)
+        ) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
     })
   );
@@ -36,16 +59,33 @@ export function createApp() {
   app.use('/api', apiLimiter);
 
   app.get('/api/health', (_req, res) => {
+    const databaseConfigured = Boolean(env.DATABASE_URL);
     res.json({
       success: true,
       data: {
         service: 'Track Tech Backend API',
-        status: 'OK',
+        status: databaseConfigured ? 'OK' : 'DEGRADED',
+        databaseConfigured,
         environment: env.NODE_ENV,
         integrations: integrationAvailability,
         timestamp: new Date().toISOString(),
       },
     });
+  });
+
+  app.use('/api', (_req, res, next) => {
+    if (!env.DATABASE_URL) {
+      res.status(503).json({
+        success: false,
+        error: {
+          code: 'DATABASE_NOT_CONFIGURED',
+          message:
+            'DATABASE_URL is not configured in this deployment. Add your Supabase PostgreSQL connection string in Vercel Project Settings -> Environment Variables.',
+        },
+      });
+      return;
+    }
+    next();
   });
 
   app.use('/api/auth', authRoutes);
