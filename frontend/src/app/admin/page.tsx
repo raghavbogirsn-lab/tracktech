@@ -182,7 +182,7 @@ export default function AdminDashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         <aside className="lg:col-span-3">
-          <div className="rs-card p-2 space-y-1">
+          <div className="rs-card p-2 flex overflow-x-auto gap-1.5 lg:flex-col lg:space-y-1 lg:gap-0 lg:overflow-visible">
             {tabs.map((t) => {
               const Icon = t.icon;
               return (
@@ -190,7 +190,7 @@ export default function AdminDashboardPage() {
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                  className={`flex shrink-0 whitespace-nowrap lg:w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium transition ${
                     tab === t.id ? 'bg-[#0F2942] text-white font-semibold' : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >

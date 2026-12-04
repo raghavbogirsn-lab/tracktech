@@ -164,7 +164,7 @@ export function CoachFormationView({
 
         <div className="rounded-xl border border-slate-200 bg-[#F4F7FA] p-4">
           {/* Platform Sections */}
-          <div className="grid grid-cols-3 gap-2 text-center text-xs font-semibold mb-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs font-semibold mb-3">
             <div className="rounded-lg bg-white border border-slate-200 p-2.5">
               <span className="block text-[#0F2942]">Section A (Front)</span>
               <span className="text-slate-500">West FOB Lift · Gate 1 Entry</span>
@@ -180,22 +180,24 @@ export function CoachFormationView({
           </div>
 
           {/* Track Bar */}
-          <div className="relative h-10 rounded-lg bg-[#0F2942] flex items-center justify-between px-3 text-[11px] text-white">
-            <span>Front Buffer (0m)</span>
-            <div className="flex gap-1">
-              {coaches.map((c) => (
-                <div
-                  key={c.id}
-                  title={`${c.coachNumber} (${c.stoppingPosition.zoneLabel})`}
-                  className={`h-5 w-5 rounded text-[9px] font-bold flex items-center justify-center ${
-                    c.isHighlighted ? 'bg-[#EA580C] text-white ring-2 ring-white' : 'bg-white/20 text-white'
-                  }`}
-                >
-                  {c.coachNumber.slice(0, 2)}
-                </div>
-              ))}
+          <div className="overflow-x-auto pb-1">
+            <div className="relative min-w-[460px] h-10 rounded-lg bg-[#0F2942] flex items-center justify-between px-3 text-[11px] text-white">
+              <span className="shrink-0">Front Buffer (0m)</span>
+              <div className="flex gap-1 px-2">
+                {coaches.map((c) => (
+                  <div
+                    key={c.id}
+                    title={`${c.coachNumber} (${c.stoppingPosition.zoneLabel})`}
+                    className={`h-5 w-5 shrink-0 rounded text-[9px] font-bold flex items-center justify-center ${
+                      c.isHighlighted ? 'bg-[#EA580C] text-white ring-2 ring-white' : 'bg-white/20 text-white'
+                    }`}
+                  >
+                    {c.coachNumber.slice(0, 2)}
+                  </div>
+                ))}
+              </div>
+              <span className="shrink-0">Rear End (~{coaches.length * 24}m)</span>
             </div>
-            <span>Rear End (~{coaches.length * 24}m)</span>
           </div>
         </div>
       </div>

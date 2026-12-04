@@ -596,19 +596,21 @@ export function CoachNavigator3D({
     }
 
     // Live Canvas Corner HUD showing active station + coordinates
+    const hudWidth = Math.min(310, Math.max(220, width - 24));
     ctx.fillStyle = 'rgba(15, 41, 66, 0.88)';
-    ctx.fillRect(12, 12, 310, 44);
+    ctx.fillRect(12, 12, hudWidth, 44);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 11.5px sans-serif';
+    ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`${stationName} (${stationCode}) · PF ${expectedPlatform}`, 22, 30);
+    ctx.fillText(`${stationName} (${stationCode}) · PF ${expectedPlatform}`.slice(0, 38), 20, 30);
     ctx.fillStyle = '#93C5FD';
     ctx.font = '10px sans-serif';
     ctx.fillText(
-      isInsideStation
+      (isInsideStation
         ? `Indoor Start: ${indoorFromNode} → Coach ${targetCoach?.coachNumber || 'Zone'}`
-        : `Your GPS: ${userLat.toFixed(4)}, ${userLon.toFixed(4)} (${bearing.cardinal} ${bearing.degrees}°)`,
-      22,
+        : `GPS: ${userLat.toFixed(4)}, ${userLon.toFixed(4)} (${bearing.cardinal} ${bearing.degrees}°)`
+      ).slice(0, 44),
+      20,
       46
     );
 
@@ -864,12 +866,13 @@ export function CoachNavigator3D({
 
         <canvas
           ref={canvasRef}
-          className="w-full h-[460px] block cursor-grab active:cursor-grabbing"
-          onMouseDown={(e) => {
+          className="w-full h-[340px] sm:h-[460px] block cursor-grab active:cursor-grabbing touch-none select-none"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture?.(e.pointerId);
             setDragging(true);
             setLastMouse({ x: e.clientX, y: e.clientY });
           }}
-          onMouseMove={(e) => {
+          onPointerMove={(e) => {
             if (!dragging) return;
             const dx = e.clientX - lastMouse.x;
             const dy = e.clientY - lastMouse.y;
@@ -877,8 +880,12 @@ export function CoachNavigator3D({
             setPitch((p) => Math.max(20, Math.min(80, p + dy * 0.35)));
             setLastMouse({ x: e.clientX, y: e.clientY });
           }}
-          onMouseUp={() => setDragging(false)}
-          onMouseLeave={() => setDragging(false)}
+          onPointerUp={(e) => {
+            e.currentTarget.releasePointerCapture?.(e.pointerId);
+            setDragging(false);
+          }}
+          onPointerCancel={() => setDragging(false)}
+          onPointerLeave={() => setDragging(false)}
         />
       </div>
 

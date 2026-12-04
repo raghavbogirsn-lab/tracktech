@@ -136,18 +136,23 @@ export function StationIndoorMap({
         </div>
 
         <div
-          className="relative h-[420px] w-full overflow-hidden bg-[#F4F7FA] cursor-grab active:cursor-grabbing"
-          onMouseDown={(e) => {
+          className="relative h-[320px] sm:h-[420px] w-full overflow-hidden bg-[#F4F7FA] cursor-grab active:cursor-grabbing touch-none select-none"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture?.(e.pointerId);
             setDragging(true);
             setLastPos({ x: e.clientX, y: e.clientY });
           }}
-          onMouseMove={(e) => {
+          onPointerMove={(e) => {
             if (!dragging) return;
             setPan((p) => ({ x: p.x + (e.clientX - lastPos.x), y: p.y + (e.clientY - lastPos.y) }));
             setLastPos({ x: e.clientX, y: e.clientY });
           }}
-          onMouseUp={() => setDragging(false)}
-          onMouseLeave={() => setDragging(false)}
+          onPointerUp={(e) => {
+            e.currentTarget.releasePointerCapture?.(e.pointerId);
+            setDragging(false);
+          }}
+          onPointerCancel={() => setDragging(false)}
+          onPointerLeave={() => setDragging(false)}
         >
           <svg
             viewBox="0 0 1000 680"
