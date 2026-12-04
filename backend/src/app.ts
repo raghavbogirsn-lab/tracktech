@@ -4,6 +4,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { env, integrationAvailability } from './config/env';
+import { isSupabaseRestCatalogActive } from './lib/supabase-catalog';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware';
 import adminRoutes from './routes/admin.routes';
 import authRoutes from './routes/auth.routes';

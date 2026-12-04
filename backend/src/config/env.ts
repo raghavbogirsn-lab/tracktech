@@ -3,11 +3,23 @@ import { z } from 'zod';
 
 dotenv.config();
 
+const resolvedDatabaseUrl =
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_PRISMA_URL ||
+  process.env.POSTGRES_URL ||
+  '';
+
+if (resolvedDatabaseUrl && !process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = resolvedDatabaseUrl;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   DATABASE_URL: process.env.VERCEL ? z.string().optional().default('') : z.string().min(1),
+  SUPABASE_URL: z.string().optional().default(''),
+  SUPABASE_PUBLISHABLE_KEY: z.string().optional().default(''),
   JWT_SECRET: z.string().min(16),
   JWT_EXPIRES_IN: z.string().default('7d'),
   COOKIE_SECRET: z.string().default('tracktech-cookie-secret'),
