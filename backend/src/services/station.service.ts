@@ -30,6 +30,23 @@ interface ParsedStationMap {
 export const stationService = {
   async searchStations(q?: string) {
     const query = q?.trim();
+    if (isSupabaseRestCatalogActive()) {
+      const stations = await supabaseCatalog.getActiveStations();
+      if (!query) {
+        return [...stations].sort((a, b) => a.code.localeCompare(b.code)).slice(0, 25);
+      }
+      const upper = query.toUpperCase();
+      return [...stations]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .filter(
+          (s) =>
+            s.code.toUpperCase().includes(upper) ||
+            s.name.toLowerCase().includes(query.toLowerCase()) ||
+            s.city.toLowerCase().includes(query.toLowerCase()) ||
+            s.state.toLowerCase().includes(query.toLowerCase())
+        );
+    }
+
     if (!query) {
       return prisma.station.findMany({
         where: { isActive: true },
@@ -54,17 +71,19 @@ export const stationService = {
   },
 
   async getStationDetails(idOrCode: string) {
-    const station = await prisma.station.findFirst({
-      where: {
-        OR: [{ id: idOrCode }, { code: idOrCode.toUpperCase() }],
-      },
-      include: {
-        platforms: { orderBy: { platformNumber: 'asc' } },
-        facilities: true,
-        maps: { orderBy: { createdAt: 'desc' }, take: 1 },
-        foodPartners: { where: { isActive: true } },
-      },
-    });
+    const station = isSupabaseRestCatalogActive()
+      ? await supabaseCatalog.getStationWithDetails(idOrCode)
+      : await prisma.station.findFirst({
+          where: {
+            OR: [{ id: idOrCode }, { code: idOrCode.toUpperCase() }],
+          },
+          include: {
+            platforms: { orderBy: { platformNumber: 'asc' } },
+            facilities: true,
+            maps: { orderBy: { createdAt: 'desc' }, take: 1 },
+            foodPartners: { where: { isActive: true } },
+          },
+        });
 
     if (!station) {
       throw new NotFoundError(`Station '${idOrCode}' not found`, 'STATION_NOT_FOUND');

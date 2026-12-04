@@ -60,16 +60,22 @@ export async function fetchLiveTrainStatus(trainId: string, trainNumber: string,
     }
   }
 
-  const location = await prisma.trainLocation.findFirst({
-    where: { trainId, journeyDate },
-    orderBy: { reportedAt: 'desc' },
-  });
+  const useRestCatalog = isSupabaseRestCatalogActive();
+
+  const location = useRestCatalog
+    ? await supabaseCatalog.getLatestTrainLocation(trainId, journeyDate)
+    : await prisma.trainLocation.findFirst({
+        where: { trainId, journeyDate },
+        orderBy: { reportedAt: 'desc' },
+      });
 
   if (!location) {
-    const fallbackLoc = await prisma.trainLocation.findFirst({
-      where: { trainId },
-      orderBy: { reportedAt: 'desc' },
-    });
+    const fallbackLoc = useRestCatalog
+      ? await supabaseCatalog.getLatestTrainLocation(trainId)
+      : await prisma.trainLocation.findFirst({
+          where: { trainId },
+          orderBy: { reportedAt: 'desc' },
+        });
 
     if (!fallbackLoc) {
       return {
@@ -138,16 +144,18 @@ export async function fetchLiveTrainStatus(trainId: string, trainNumber: string,
 }
 
 export async function fetchPnrStatus(pnrNumber: string): Promise<PnrStatusResult | null> {
-  // 1. Check if this PNR belongs to a Track Tech booking record first
-  const booking = await prisma.booking.findUnique({
-    where: { pnrNumber },
-    include: {
-      train: true,
-      sourceStation: true,
-      destinationStation: true,
-      passengers: true,
-    },
-  });
+  // 1. Check if this PNR belongs to a Track Tech booking record first (requires direct Postgres/SQLite)
+  const booking = env.DATABASE_URL
+    ? await prisma.booking.findUnique({
+        where: { pnrNumber },
+        include: {
+          train: true,
+          sourceStation: true,
+          destinationStation: true,
+          passengers: true,
+        },
+      })
+    : null;
 
   if (booking) {
     return {
