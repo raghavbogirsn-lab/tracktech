@@ -1,5 +1,6 @@
 import { BadRequestError, NotFoundError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
+import { isSupabaseRestCatalogActive, supabaseCatalog } from '../lib/supabase-catalog';
 
 interface MapNode {
   id: string;

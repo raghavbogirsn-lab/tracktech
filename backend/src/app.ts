@@ -61,12 +61,14 @@ export function createApp() {
 
   app.get('/api/health', (_req, res) => {
     const databaseConfigured = Boolean(env.DATABASE_URL);
+    const publicCatalogActive = isSupabaseRestCatalogActive();
     res.json({
       success: true,
       data: {
         service: 'Track Tech Backend API',
-        status: databaseConfigured ? 'OK' : 'DEGRADED',
+        status: databaseConfigured ? 'OK' : publicCatalogActive ? 'PUBLIC_READ_ONLY' : 'DEGRADED',
         databaseConfigured,
+        publicCatalogActive,
         environment: env.NODE_ENV,
         integrations: integrationAvailability,
         timestamp: new Date().toISOString(),
@@ -74,14 +76,26 @@ export function createApp() {
     });
   });
 
-  app.use('/api', (_req, res, next) => {
+  app.use('/api', (req, res, next) => {
     if (!env.DATABASE_URL) {
+      const isPublicCatalogRoute =
+        req.method === 'GET' &&
+        (req.path.startsWith('/trains') ||
+          req.path.startsWith('/stations') ||
+          req.path === '/food/partners' ||
+          req.path.startsWith('/bookings/pnr/'));
+
+      if (isPublicCatalogRoute && isSupabaseRestCatalogActive()) {
+        next();
+        return;
+      }
+
       res.status(503).json({
         success: false,
         error: {
           code: 'DATABASE_NOT_CONFIGURED',
           message:
-            'DATABASE_URL is not configured in this deployment. Add your Supabase PostgreSQL connection string in Vercel Project Settings -> Environment Variables.',
+            'DATABASE_URL is not configured in this deployment. Public railway search works, while login and bookings require adding DATABASE_URL (or connecting Supabase integration) in Vercel Project Settings -> Environment Variables.',
         },
       });
       return;

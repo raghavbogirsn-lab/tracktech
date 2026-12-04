@@ -2,25 +2,28 @@ import crypto from 'crypto';
 import { integrationAvailability } from '../config/env';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
+import { isSupabaseRestCatalogActive, supabaseCatalog } from '../lib/supabase-catalog';
 import { dispatchNotification } from '../integrations/notification.adapter';
 
 export const foodService = {
   async listPartners(stationCode?: string, search?: string) {
-    const partners = await prisma.foodPartner.findMany({
-      where: {
-        isActive: true,
-        ...(stationCode ? { station: { code: stationCode.toUpperCase() } } : {}),
-      },
-      include: {
-        station: true,
-        menuItems: {
+    const partners = isSupabaseRestCatalogActive()
+      ? await supabaseCatalog.getFoodPartners(stationCode, search)
+      : await prisma.foodPartner.findMany({
           where: {
-            isAvailable: true,
-            ...(search ? { itemName: { contains: search } } : {}),
+            isActive: true,
+            ...(stationCode ? { station: { code: stationCode.toUpperCase() } } : {}),
           },
-        },
-      },
-    });
+          include: {
+            station: true,
+            menuItems: {
+              where: {
+                isAvailable: true,
+                ...(search ? { itemName: { contains: search } } : {}),
+              },
+            },
+          },
+        });
 
     return {
       mode: integrationAvailability.eCatering ? 'LIVE_PARTNER' : 'INTEGRATION_READY_DEMO',

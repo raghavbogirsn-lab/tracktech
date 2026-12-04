@@ -1,5 +1,6 @@
-import { integrationAvailability } from '../config/env';
+import { env, integrationAvailability } from '../config/env';
 import { prisma } from '../lib/prisma';
+import { isSupabaseRestCatalogActive, supabaseCatalog } from '../lib/supabase-catalog';
 
 export interface LiveTrainResult {
   trainNumber: string;
