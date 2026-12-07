@@ -724,7 +724,7 @@ export function CoachNavigator3D({
 
   return (
     <div className="space-y-4">
-      {/* Interactive Location & Station Switcher Bar */}
+      {/* Interactive Location Status & Quick Zone Simulator */}
       <div className="rs-card p-4 space-y-4 bg-[#F4F7FA]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -732,8 +732,8 @@ export function CoachNavigator3D({
             <div>
               <p className="text-sm font-bold text-[#0F2942]">
                 {isInsideStation
-                  ? `Inside ${stationName} (${stationCode}) — 3D Station & Coach Guidance Active`
-                  : `Approaching ${stationName} (${stationCode}) — ${(distanceMeters / 1000).toFixed(2)} km ${bearing.cardinal} (${bearing.degrees}°)`}
+                  ? `Inside ${stationName} (${stationCode}) · Coach Position Ready`
+                  : `Outside ${stationName} (${stationCode}) · ${(distanceMeters / 1000).toFixed(2)} km ${bearing.cardinal} (${bearing.degrees}°)`}
               </p>
               <p className="text-xs text-slate-600">{gpsStatus}</p>
             </div>
@@ -753,7 +753,7 @@ export function CoachNavigator3D({
                 !isInsideStation ? 'bg-[#EA580C] text-white border-[#EA580C]' : 'bg-white text-slate-700 border-slate-300'
               }`}
             >
-              Near Gate (1.5 km Out)
+              Outside (1.5 km Out)
             </button>
             <button
               type="button"
@@ -765,7 +765,7 @@ export function CoachNavigator3D({
                 isInsideStation ? 'bg-[#1B7A43] text-white border-[#1B7A43]' : 'bg-white text-slate-700 border-slate-300'
               }`}
             >
-              Inside Station
+              Enter Station (Inside)
             </button>
             {!isInsideStation && (
               <button
@@ -779,93 +779,198 @@ export function CoachNavigator3D({
           </div>
         </div>
 
-        {/* Change Current Location (Outdoor Coordinates / Presets OR Indoor Gate/Facility) */}
-        <div className="grid gap-3 md:grid-cols-12 items-end border-t border-slate-200 pt-3">
-          <div className="md:col-span-4">
-            <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
-              Quick Current Location Preset
-            </label>
-            <select
-              value=""
-              onChange={(e) => {
-                const preset = CITY_PRESETS.find((p) => p.label === e.target.value);
-                if (preset) {
-                  setWalkingDemo(false);
-                  onSetCoordinates(preset.lat, preset.lon, `Location set to ${preset.label} (${preset.note}).`);
-                }
-              }}
-              className="rs-input py-1.5 text-xs"
-            >
-              <option value="">Choose a city / landmark...</option>
-              {CITY_PRESETS.map((p) => (
-                <option key={p.label} value={p.label}>
-                  {p.label} ({p.note})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="md:col-span-5 flex flex-wrap gap-2 items-end">
-            <div className="flex-1 min-w-[100px]">
-              <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">Your Lat</label>
-              <input
-                type="number"
-                step="0.0001"
-                value={customLat}
-                onChange={(e) => setCustomLat(e.target.value)}
+        {/* Sub-option 1 Controls: Outside Station (Current Location -> Gate) */}
+        {navMode === 'outside' && (
+          <div className="grid gap-3 md:grid-cols-12 items-end border-t border-slate-200 pt-3">
+            <div className="md:col-span-5">
+              <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                Quick Current Location Preset
+              </label>
+              <select
+                value=""
+                onChange={(e) => {
+                  const preset = CITY_PRESETS.find((p) => p.label === e.target.value);
+                  if (preset) {
+                    setWalkingDemo(false);
+                    onSetCoordinates(preset.lat, preset.lon, `Location set to ${preset.label} (${preset.note}).`);
+                  }
+                }}
                 className="rs-input py-1.5 text-xs"
-              />
-            </div>
-            <div className="flex-1 min-w-[100px]">
-              <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">Your Lon</label>
-              <input
-                type="number"
-                step="0.0001"
-                value={customLon}
-                onChange={(e) => setCustomLon(e.target.value)}
-                className="rs-input py-1.5 text-xs"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const latNum = parseFloat(customLat);
-                const lonNum = parseFloat(customLon);
-                if (!Number.isNaN(latNum) && !Number.isNaN(lonNum)) {
-                  setWalkingDemo(false);
-                  onSetCoordinates(latNum, lonNum, `Custom GPS coordinates updated (${latNum.toFixed(4)}, ${lonNum.toFixed(4)}).`);
-                }
-              }}
-              className="rounded-lg bg-[#0F2942] px-3 py-2 text-xs font-semibold text-white hover:bg-[#173C5E]"
-            >
-              Update Location
-            </button>
-          </div>
-
-          <div className="md:col-span-3">
-            <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
-              Indoor Starting Point (Inside Station)
-            </label>
-            <select
-              value={indoorFromNode}
-              onChange={(e) => {
-                onChangeIndoorFromNode(e.target.value);
-                if (!isInsideStation) {
-                  onSimulateLocation('INSIDE');
-                }
-              }}
-              className="rs-input py-1.5 text-xs"
-            >
-              {nodes
-                .filter((n) => n.type !== 'FOB')
-                .map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.label}
+              >
+                <option value="">Choose a city / landmark...</option>
+                {CITY_PRESETS.map((p) => (
+                  <option key={p.label} value={p.label}>
+                    {p.label} ({p.note})
                   </option>
                 ))}
-            </select>
+              </select>
+            </div>
+
+            <div className="md:col-span-7 flex flex-wrap gap-2 items-end">
+              <div className="flex-1 min-w-[110px]">
+                <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">Your Lat</label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  value={customLat}
+                  onChange={(e) => setCustomLat(e.target.value)}
+                  className="rs-input py-1.5 text-xs"
+                />
+              </div>
+              <div className="flex-1 min-w-[110px]">
+                <label className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">Your Lon</label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  value={customLon}
+                  onChange={(e) => setCustomLon(e.target.value)}
+                  className="rs-input py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const latNum = parseFloat(customLat);
+                  const lonNum = parseFloat(customLon);
+                  if (!Number.isNaN(latNum) && !Number.isNaN(lonNum)) {
+                    setWalkingDemo(false);
+                    onSetCoordinates(latNum, lonNum, `Custom GPS coordinates updated (${latNum.toFixed(4)}, ${lonNum.toFixed(4)}).`);
+                  }
+                }}
+                className="rounded-lg bg-[#0F2942] px-3 py-2 text-xs font-semibold text-white hover:bg-[#173C5E]"
+              >
+                Update Location
+              </button>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Sub-option 2 Controls: Indoor Station Facility Search */}
+        {navMode === 'indoor' && (
+          <div className="space-y-3 border-t border-slate-200 pt-3">
+            <div className="grid gap-3 md:grid-cols-12 items-end">
+              <div className="md:col-span-4">
+                <label htmlFor="indoor-from-select" className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                  Your Current Location Inside Station
+                </label>
+                <select
+                  id="indoor-from-select"
+                  value={indoorFromNode}
+                  onChange={(e) => onChangeIndoorFromNode(e.target.value)}
+                  className="rs-input py-1.5 text-xs"
+                >
+                  {nodes
+                    .filter((n) => n.type !== 'FOB')
+                    .map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.label}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="md:col-span-8">
+                <label htmlFor="indoor-facility-search" className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                  Search Railway Station Facility (Elevators, Washrooms, Food, Waiting, Platforms...)
+                </label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <input
+                    id="indoor-facility-search"
+                    type="text"
+                    value={facilityQuery}
+                    onChange={(e) => setFacilityQuery(e.target.value)}
+                    placeholder="Type elevator, washroom, toilet, waiting hall, food, platform..."
+                    className="rs-input py-1.5 pl-9 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {FACILITY_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setFacilityCategory(cat.id)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-semibold border transition ${
+                    facilityCategory === cat.id
+                      ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 max-h-52 overflow-y-auto pr-1">
+              {filteredFacilities.map((fac) => {
+                const isSelected = fac.id === indoorTargetNode;
+                const isStart = fac.id === indoorFromNode;
+                return (
+                  <button
+                    key={fac.id}
+                    type="button"
+                    disabled={isStart}
+                    onClick={() => onChangeIndoorTargetNode(fac.id)}
+                    className={`rounded-lg border p-2.5 text-left transition ${
+                      isSelected
+                        ? 'border-[#EA580C] bg-orange-50 ring-2 ring-[#EA580C]/25'
+                        : isStart
+                          ? 'border-slate-200 bg-slate-100 opacity-60 cursor-not-allowed'
+                          : 'border-slate-200 bg-white hover:border-[#0F2942]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F2942]">{fac.type.replace('_', ' ')}</span>
+                      <span className="text-[10px] font-semibold text-slate-500">{fac.floor}</span>
+                    </div>
+                    <p className="mt-1 text-xs font-bold text-[#0F2942] truncate">{fac.label}</p>
+                    <p className="mt-0.5 text-[10px] font-semibold text-[#1B7A43]">
+                      {isStart ? 'Your current location' : isSelected ? 'Navigating here' : 'Tap to navigate →'}
+                    </p>
+                  </button>
+                );
+              })}
+              {filteredFacilities.length === 0 && (
+                <p className="col-span-full text-xs text-slate-500 py-2">
+                  No station facility matched &ldquo;{facilityQuery}&rdquo;. Try elevator, washroom, food, waiting, or platform.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Sub-option 3 Controls: Coach Position (Current Indoor Location -> Coach Spot) */}
+        {navMode === 'coach' && (
+          <div className="grid gap-3 md:grid-cols-12 items-end border-t border-slate-200 pt-3">
+            <div className="md:col-span-6">
+              <label htmlFor="coach-from-select" className="block text-[11px] font-semibold uppercase text-slate-600 mb-1">
+                Your Current Location Inside Station
+              </label>
+              <select
+                id="coach-from-select"
+                value={indoorFromNode}
+                onChange={(e) => onChangeIndoorFromNode(e.target.value)}
+                className="rs-input py-1.5 text-xs"
+              >
+                {nodes
+                  .filter((n) => n.type !== 'FOB')
+                  .map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.label}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="md:col-span-6 text-xs text-slate-600 bg-white rounded-lg border border-slate-200 px-3 py-2">
+              {isInsideStation
+                ? `Active Coach Position Guide: Directing you to Platform ${expectedPlatform}, Coach ${targetCoach?.coachNumber || 'Zone'} (${targetCoach?.stoppingPosition.zoneLabel || 'Section B'}).`
+                : `Previewing Coach ${targetCoach?.coachNumber || 'Zone'} on Platform ${expectedPlatform}. Auto-switches here as soon as you enter within 250m of ${stationCode}.`}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Google Maps-Style Turn-by-Turn Banner */}
@@ -876,18 +981,24 @@ export function CoachNavigator3D({
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-              {isInsideStation ? '3D Indoor Station Directions' : '3D Approach Directions to Station Gate'}
+              {navMode === 'outside'
+                ? 'Outside Station → Gate 3D Navigation'
+                : navMode === 'indoor'
+                  ? 'Indoor Station Facility Navigation'
+                  : 'Coach Position 3D Platform Guidance'}
             </p>
             <h2 className="text-base sm:text-lg font-bold">
-              {isInsideStation
-                ? `From ${nodes.find((n) => n.id === indoorFromNode)?.label || 'Gate 1'} → Platform ${expectedPlatform} → Coach ${targetCoach?.coachNumber || 'Zone'} (${targetCoach?.stoppingPosition.zoneLabel || 'Platform'})`
-                : `Head ${bearing.cardinal} (${bearing.degrees}°) toward ${stationName} (${stationCode}) Main Gate 1 • ${(distanceMeters / 1000).toFixed(2)} km (~${outdoorEtaMin} min)`}
+              {navMode === 'outside'
+                ? `Head ${bearing.cardinal} (${bearing.degrees}°) toward ${stationName} (${stationCode}) Main Gate 1 • ${(distanceMeters / 1000).toFixed(2)} km (~${outdoorEtaMin} min)`
+                : navMode === 'indoor'
+                  ? `From ${nodes.find((n) => n.id === indoorFromNode)?.label || 'Gate 1'} → ${activeTargetNode?.label || indoorTargetNode}`
+                  : `From ${nodes.find((n) => n.id === indoorFromNode)?.label || 'Gate 1'} → Platform ${expectedPlatform} → Coach ${targetCoach?.coachNumber || 'Zone'} (${targetCoach?.stoppingPosition.zoneLabel || 'Platform'})`}
             </h2>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
-          {isInsideStation && (
+          {navMode !== 'outside' && (
             <label className="inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold cursor-pointer">
               <input
                 type="checkbox"
@@ -901,10 +1012,10 @@ export function CoachNavigator3D({
           )}
           <div className="text-right">
             <span className="block text-xl font-extrabold text-[#F97316]">
-              {isInsideStation ? `${route?.totalDistanceMeters ?? 140} m` : `${(distanceMeters / 1000).toFixed(2)} km`}
+              {navMode === 'outside' ? `${(distanceMeters / 1000).toFixed(2)} km` : `${route?.totalDistanceMeters ?? 140} m`}
             </span>
             <span className="text-xs text-slate-300">
-              {isInsideStation ? `~${route?.estimatedWalkMinutes ?? 3} min walk` : `~${outdoorEtaMin} min travel`}
+              {navMode === 'outside' ? `~${outdoorEtaMin} min travel` : `~${route?.estimatedWalkMinutes ?? 3} min walk`}
             </span>
           </div>
         </div>
@@ -978,16 +1089,24 @@ export function CoachNavigator3D({
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rs-card p-5 space-y-3">
           <h3 className="font-bold text-[#0F2942] flex items-center gap-2">
-            {isInsideStation ? <Train className="h-4 w-4 text-[#EA580C]" /> : <MapPin className="h-4 w-4 text-[#EA580C]" />}
-            <span>{isInsideStation ? 'Indoor Station Step-by-Step Guide' : 'Approach Directions to Station Gate'}</span>
+            {navMode === 'outside' ? <MapPin className="h-4 w-4 text-[#EA580C]" /> : <Train className="h-4 w-4 text-[#EA580C]" />}
+            <span>
+              {navMode === 'outside'
+                ? 'Approach Directions to Station Gate'
+                : navMode === 'indoor'
+                  ? `Indoor Step-by-Step Guide to ${activeTargetNode?.label || 'Facility'}`
+                  : 'Step-by-Step Coach Boarding Guide'}
+            </span>
           </h3>
           <ol className="space-y-2 text-sm text-slate-700">
-            {(isInsideStation
-              ? [
-                  ...(route?.instructions || []),
-                  `Board Coach ${targetCoach?.coachNumber || 'your coach'} on Platform ${expectedPlatform} (${targetCoach?.stoppingPosition.zoneLabel || 'Section B'})`,
-                ]
-              : outdoorSteps
+            {(navMode === 'outside'
+              ? outdoorSteps
+              : navMode === 'indoor'
+                ? route?.instructions || [`Walk from ${indoorFromNode} to ${activeTargetNode?.label || indoorTargetNode}`]
+                : [
+                    ...(route?.instructions || []),
+                    `Board Coach ${targetCoach?.coachNumber || 'your coach'} on Platform ${expectedPlatform} (${targetCoach?.stoppingPosition.zoneLabel || 'Section B'})`,
+                  ]
             ).map((step, i) => (
               <li key={i} className="flex items-start gap-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0F2942] text-xs font-bold text-white">
