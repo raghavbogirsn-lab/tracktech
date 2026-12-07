@@ -235,7 +235,7 @@ function CoachNavigationContent() {
           prevIsInsideRef.current = false;
           setNavMode('outside');
         }
-      ).catch(() => {});
+      ).catch(() => { });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -279,7 +279,7 @@ function CoachNavigationContent() {
             indoorFromNode,
             'coach',
             indoorTargetNode
-          ).catch(() => {});
+          ).catch(() => { });
         }
       } else {
         setNavMode('outside');
@@ -531,11 +531,10 @@ function CoachNavigationContent() {
                     key={st.code}
                     type="button"
                     onClick={() => handleSwitchStation(st.code)}
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                      active
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${active
                         ? 'border-[#0F2942] bg-[#0F2942] text-white'
                         : 'border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     {st.code} (PF {st.platform})
                   </button>
@@ -559,11 +558,10 @@ function CoachNavigationContent() {
               role="tab"
               aria-selected={navMode === 'outside'}
               onClick={() => handleSelectNavMode('outside')}
-              className={`rounded-xl border p-4 text-left transition ${
-                navMode === 'outside'
+              className={`rounded-xl border p-4 text-left transition ${navMode === 'outside'
                   ? 'border-[#EA580C] bg-orange-50/70 ring-2 ring-[#EA580C]/25 shadow-sm'
                   : 'border-slate-200 bg-white hover:border-[#0F2942]'
-              }`}
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F2942]">
@@ -571,9 +569,8 @@ function CoachNavigationContent() {
                   1. Outside Station
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    !isInsideStation ? 'bg-[#EA580C] text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${!isInsideStation ? 'bg-[#EA580C] text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
                 >
                   {!isInsideStation ? `${(distanceMeters / 1000).toFixed(1)} km · Auto` : 'Road → Gate'}
                 </span>
@@ -588,11 +585,10 @@ function CoachNavigationContent() {
               role="tab"
               aria-selected={navMode === 'indoor'}
               onClick={() => handleSelectNavMode('indoor')}
-              className={`rounded-xl border p-4 text-left transition ${
-                navMode === 'indoor'
+              className={`rounded-xl border p-4 text-left transition ${navMode === 'indoor'
                   ? 'border-[#0F2942] bg-[#EEF4FA] ring-2 ring-[#0F2942]/20 shadow-sm'
                   : 'border-slate-200 bg-white hover:border-[#0F2942]'
-              }`}
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F2942]">
@@ -613,11 +609,10 @@ function CoachNavigationContent() {
               role="tab"
               aria-selected={navMode === 'coach'}
               onClick={() => handleSelectNavMode('coach')}
-              className={`rounded-xl border p-4 text-left transition ${
-                navMode === 'coach'
+              className={`rounded-xl border p-4 text-left transition ${navMode === 'coach'
                   ? 'border-[#1B7A43] bg-emerald-50/70 ring-2 ring-[#1B7A43]/25 shadow-sm'
                   : 'border-slate-200 bg-white hover:border-[#0F2942]'
-              }`}
+                }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F2942]">
@@ -625,9 +620,8 @@ function CoachNavigationContent() {
                   3. Coach Position
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    isInsideStation ? 'bg-[#1B7A43] text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${isInsideStation ? 'bg-[#1B7A43] text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
                 >
                   {isInsideStation
                     ? `Active · Coach ${selectedCoach || coachData.highlightedCoach?.coachNumber || 'B2'}`
