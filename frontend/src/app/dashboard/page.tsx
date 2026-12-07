@@ -232,7 +232,7 @@ function PassengerDashboardContent() {
     { id: 'upcoming', label: 'Upcoming Journeys', icon: Train },
     { id: 'previous', label: 'Previous Journeys', icon: History },
     { id: 'live', label: 'Live Journey', icon: Compass },
-    { id: 'coach', label: 'Coach Position', icon: Compass },
+    { id: 'coach', label: 'Coach Navigation', icon: Compass },
     { id: 'saved_stations', label: 'Saved Stations', icon: Bookmark },
     { id: 'saved_passengers', label: 'Saved Passengers', icon: Users },
     { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -582,7 +582,7 @@ function PassengerDashboardContent() {
 
           {tab === 'coach' && (
             <div className="rs-card p-6 space-y-3">
-              <h2 className="font-bold text-[#0F2942]">Coach Stopping Position</h2>
+              <h2 className="font-bold text-[#0F2942]">Coach Navigation</h2>
               <p className="text-sm text-slate-600">Inspect where your coach stops on your boarding platform.</p>
               <Link
                 href={`/coach-position?train=${data?.upcomingJourney?.train.trainNumber || '12302'}&station=${data?.upcomingJourney?.boardingStation.code || 'NDLS'}&coach=${data?.upcomingJourney?.coachNumber || 'B2'}`}

@@ -26,7 +26,7 @@ export function Footer() {
               <li><Link href="/trains" className="hover:text-white">Train Search</Link></li>
               <li><Link href="/live-tracking" className="hover:text-white">Live Train Tracking</Link></li>
               <li><Link href="/pnr" className="hover:text-white">PNR Status</Link></li>
-              <li><Link href="/coach-position" className="hover:text-white">Coach Position</Link></li>
+              <li><Link href="/coach-position" className="hover:text-white">Coach Navigation</Link></li>
               <li><Link href="/station-navigation" className="hover:text-white">Station Navigation</Link></li>
               <li><Link href="/stations" className="hover:text-white">Station Information</Link></li>
             </ul>

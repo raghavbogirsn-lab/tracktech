@@ -17,8 +17,8 @@ export default function HelpCentrePage() {
       icon: ShieldCheck,
     },
     {
-      title: 'Finding Your Coach Stopping Zone',
-      desc: 'Enter your train number, boarding station, and coach (e.g., B2) to inspect horizontal rake sequence and platform Section A/B/C stopping zones.',
+      title: 'Coach Navigation (Outside, Indoor & Coach Position)',
+      desc: 'Enter your 10-digit PNR to auto-load your train and station, then navigate from outside the station to facilities inside or straight to your coach spot.',
       href: '/coach-position',
       icon: Compass,
     },

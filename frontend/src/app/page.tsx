@@ -81,7 +81,7 @@ export default function HomePage() {
   const quickCards = [
     { href: '/live-tracking', title: 'Live Train Tracking', desc: 'Track running status, delays & ETA predictions', icon: Train, color: 'text-[#EA580C] bg-orange-50' },
     { href: '/pnr', title: 'PNR Status', desc: 'Check 10-digit PNR & berth confirmation', icon: FileSearch, color: 'text-[#0F2942] bg-blue-50' },
-    { href: '/coach-position', title: 'Coach Position', desc: 'Find where your coach stops on the platform', icon: Compass, color: 'text-[#1B7A43] bg-emerald-50' },
+    { href: '/coach-position', title: 'Coach Navigation', desc: 'Outside gate, indoor facility search & coach platform guide', icon: Compass, color: 'text-[#1B7A43] bg-emerald-50' },
     { href: '/station-navigation', title: 'Station Navigation', desc: 'Step-by-step indoor routes & lift access', icon: MapPin, color: 'text-sky-700 bg-sky-50' },
     { href: user ? '/dashboard?tab=bookings' : '/book', title: 'My Bookings', desc: 'Book tickets & manage active journeys', icon: Ticket, color: 'text-indigo-700 bg-indigo-50' },
     { href: '/food', title: 'Food Ordering', desc: 'Order station meals delivered to your seat', icon: Utensils, color: 'text-amber-700 bg-amber-50' },
@@ -112,7 +112,7 @@ export default function HomePage() {
                   href="/coach-position"
                   className="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20 transition"
                 >
-                  Find My Coach
+                  Coach Navigation
                 </Link>
               </div>
             </div>

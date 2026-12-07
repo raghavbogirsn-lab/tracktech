@@ -285,7 +285,7 @@ function TrainsContent() {
                     href={`/coach-position?train=${t.trainNumber}&station=${t.boardingStation.code}`}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50"
                   >
-                    Coach Position
+                    Coach Navigation
                   </Link>
                   <Link
                     href={`/book?train=${t.trainNumber}&from=${t.boardingStation.code}&to=${t.alightingStation.code}&date=${date}`}

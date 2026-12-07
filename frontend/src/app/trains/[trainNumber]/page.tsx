@@ -83,7 +83,7 @@ export default function TrainDetailsPage() {
             <Activity className="h-4 w-4" /> Live Track
           </Link>
           <Link href={`/coach-position?train=${train.trainNumber}&station=${train.sourceStation.code}`} className="rs-btn-green">
-            <Compass className="h-4 w-4" /> Coach Position
+            <Compass className="h-4 w-4" /> Coach Navigation
           </Link>
           <Link
             href={`/book?train=${train.trainNumber}&from=${train.sourceStation.code}&to=${train.destinationStation.code}`}

@@ -19,7 +19,7 @@ export function Navbar() {
     { href: '/trains', label: 'Search Trains' },
     { href: '/live-tracking', label: 'Live Tracking' },
     { href: '/pnr', label: 'PNR Status' },
-    { href: '/coach-position', label: 'Coach Position' },
+    { href: '/coach-position', label: 'Coach Navigation' },
     { href: '/station-navigation', label: 'Station Nav' },
     { href: user ? '/dashboard?tab=bookings' : '/book', label: 'My Bookings' },
     { href: '/help', label: 'Help Centre' },

@@ -76,7 +76,7 @@ export default function ContactPage() {
             <select value={category} onChange={(e) => setCategory(e.target.value)} className="rs-input">
               <option value="BOOKING">Ticket Booking & PNR</option>
               <option value="LIVE_TRACKING">Live Train Tracking</option>
-              <option value="COACH_POSITION">Coach Position & Platform</option>
+              <option value="COACH_POSITION">Coach Navigation & Platform</option>
               <option value="STATION_NAV">Station Navigation</option>
               <option value="ACCOUNT">Account & Reminders</option>
               <option value="OTHER">Other</option>
