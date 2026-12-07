@@ -1,11 +1,11 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { CheckCircle2, Compass, FileSearch, MapPin, Navigation } from 'lucide-react';
+import { CheckCircle2, Compass, FileSearch, MapPin, Navigation, Search, Train } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { CoachFormationView, CoachItem } from '@/components/CoachFormationView';
-import { CoachNavigator3D } from '@/components/CoachNavigator3D';
+import { CoachNavigator3D, CoachNavMode } from '@/components/CoachNavigator3D';
 import type { IndoorEdge, IndoorNode, IndoorRoute } from '@/components/StationIndoorMap';
 
 interface PnrLookupData {
@@ -72,43 +72,64 @@ function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number)
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-function CoachPositionContent() {
+function CoachNavigationContent() {
   const searchParams = useSearchParams();
 
-  // Step 1: PNR
+  // Top Step: PNR Number -> auto-fetches train & station info
   const [pnrInput, setPnrInput] = useState(searchParams.get('pnr') || '');
   const [pnrData, setPnrData] = useState<PnrLookupData | null>(null);
   const [pnrError, setPnrError] = useState('');
   const [pnrLoading, setPnrLoading] = useState(false);
 
-  // Step 2: Station & Coach
+  // Active Train, Station & Coach (derived automatically from PNR or URL fallback)
+  const [activeTrainNum, setActiveTrainNum] = useState(searchParams.get('train') || '');
   const [selectedStation, setSelectedStation] = useState(searchParams.get('station') || '');
   const [selectedCoach, setSelectedCoach] = useState(searchParams.get('coach') || '');
-  const [stationConfirmed, setStationConfirmed] = useState(false);
   const [coachData, setCoachData] = useState<CoachPosResponse | null>(null);
 
-  // Step 3: 3D Map & Passenger Location
+  // 3 Sub-Options: 'outside' | 'indoor' | 'coach'
+  const [navMode, setNavMode] = useState<CoachNavMode>('outside');
+  const [autoSwitchNotice, setAutoSwitchNotice] = useState('');
+
+  // Indoor routing state & GPS coordinates
   const [mapData, setMapData] = useState<StationMapResponse | null>(null);
   const [accessibleOnly, setAccessibleOnly] = useState(false);
   const [indoorFromNode, setIndoorFromNode] = useState('ENTRANCE_MAIN');
+  const [indoorTargetNode, setIndoorTargetNode] = useState('TOILET_MAIN');
   const [userLat, setUserLat] = useState<number>(28.6305);
   const [userLon, setUserLon] = useState<number>(77.2110);
   const [hasCustomLocation, setHasCustomLocation] = useState(false);
   const [gpsStatus, setGpsStatus] = useState('Using default starting location near Delhi (28.6305, 77.2110).');
 
+  const prevIsInsideRef = useRef<boolean | null>(null);
+  const lastAutoPnrRef = useRef<string>('');
+  const gpsWatchIdRef = useRef<number | null>(null);
+
   const loadCoachAndMap = useCallback(
-    async (trainNum: string, stCode: string, coachNum: string, accOnly: boolean, fromNodeId: string) => {
+    async (
+      trainNum: string,
+      stCode: string,
+      coachNum: string,
+      accOnly: boolean,
+      fromNodeId: string,
+      mode: CoachNavMode,
+      targetFacilityId: string
+    ) => {
       const qs = new URLSearchParams();
       if (stCode) qs.set('station', stCode);
       if (coachNum) qs.set('coach', coachNum);
 
-      const res = await apiFetch<CoachPosResponse>(`/trains/${encodeURIComponent(trainNum)}/coach-position?${qs.toString()}`);
+      const res = await apiFetch<CoachPosResponse>(
+        `/trains/${encodeURIComponent(trainNum)}/coach-position?${qs.toString()}`
+      );
       setCoachData(res);
 
       const pfNum = Number(res.station.expectedPlatform || '1');
       const targetPfNode = pfNum >= 4 ? 'PF_4' : pfNum === 3 ? 'PF_3' : pfNum === 2 ? 'PF_2' : 'PF_1';
+      const destinationNode = mode === 'indoor' ? targetFacilityId : targetPfNode;
+
       const navRes = await apiFetch<StationMapResponse>(
-        `/stations/${encodeURIComponent(res.station.code)}/map?from=${encodeURIComponent(fromNodeId)}&to=${targetPfNode}&accessible=${accOnly}`
+        `/stations/${encodeURIComponent(res.station.code)}/map?from=${encodeURIComponent(fromNodeId)}&to=${encodeURIComponent(destinationNode)}&accessible=${accOnly}`
       );
       setMapData(navRes);
       return res;
@@ -116,65 +137,240 @@ function CoachPositionContent() {
     []
   );
 
-  const handleLookupPnr = async (pnrValue: string) => {
-    const clean = pnrValue.trim();
-    if (!/^\d{10}$/.test(clean)) {
-      setPnrError('Please enter a valid 10-digit numeric PNR number.');
+  const handleLookupPnr = useCallback(
+    async (pnrValue: string) => {
+      const clean = pnrValue.trim();
+      if (!/^\d{10}$/.test(clean)) {
+        setPnrError('Please enter a valid 10-digit numeric PNR number.');
+        return;
+      }
+
+      lastAutoPnrRef.current = clean;
+      setPnrLoading(true);
+      setPnrError('');
+      try {
+        const pnrRes = await apiFetch<PnrLookupData>(`/bookings/pnr/${clean}`);
+        setPnrData(pnrRes);
+
+        const paxCoach = pnrRes.passengers[0]?.coach || 'B2';
+        setActiveTrainNum(pnrRes.trainNumber);
+        setSelectedCoach(paxCoach);
+        setSelectedStation(pnrRes.sourceCode);
+
+        const currentLat = userLat;
+        const currentLon = userLon;
+        const res = await loadCoachAndMap(
+          pnrRes.trainNumber,
+          pnrRes.sourceCode,
+          paxCoach,
+          accessibleOnly,
+          indoorFromNode,
+          navMode,
+          indoorTargetNode
+        );
+
+        let evalLat = currentLat;
+        let evalLon = currentLon;
+        if (!hasCustomLocation) {
+          evalLat = Number((res.station.latitude - 0.012).toFixed(5));
+          evalLon = Number((res.station.longitude - 0.008).toFixed(5));
+          setUserLat(evalLat);
+          setUserLon(evalLon);
+          setGpsStatus(
+            `Starting outside ${res.station.name} (~1.5 km SW). Outside Station navigation opened automatically.`
+          );
+        }
+
+        const initialDist = haversineMeters(evalLat, evalLon, res.station.latitude, res.station.longitude);
+        const initialInside = initialDist <= 250;
+        const initialMode: CoachNavMode = initialInside ? 'coach' : 'outside';
+        prevIsInsideRef.current = initialInside;
+        setNavMode(initialMode);
+        setAutoSwitchNotice(
+          initialInside
+            ? `Detected inside ${res.station.code} (${initialDist} m) — Coach Position navigation started automatically.`
+            : `Detected outside ${res.station.code} (${(initialDist / 1000).toFixed(2)} km) — Outside Station navigation opened automatically.`
+        );
+      } catch (err) {
+        setPnrError(err instanceof Error ? err.message : 'Unable to find PNR');
+        setPnrData(null);
+        setCoachData(null);
+      } finally {
+        setPnrLoading(false);
+      }
+    },
+    [accessibleOnly, hasCustomLocation, indoorFromNode, indoorTargetNode, loadCoachAndMap, navMode, userLat, userLon]
+  );
+
+  // Auto-search when user enters all 10 digits of PNR
+  useEffect(() => {
+    const clean = pnrInput.trim();
+    if (/^\d{10}$/.test(clean) && clean !== lastAutoPnrRef.current) {
+      handleLookupPnr(clean);
+    }
+  }, [pnrInput, handleLookupPnr]);
+
+  // Initial URL param handling (?pnr=... or ?train=...&station=...)
+  useEffect(() => {
+    const urlPnr = searchParams.get('pnr');
+    const urlTrain = searchParams.get('train');
+    const urlStation = searchParams.get('station') || '';
+    const urlCoach = searchParams.get('coach') || 'B2';
+
+    if (urlPnr && /^\d{10}$/.test(urlPnr)) {
+      handleLookupPnr(urlPnr);
       return;
     }
 
-    setPnrLoading(true);
-    setPnrError('');
-    try {
-      const pnrRes = await apiFetch<PnrLookupData>(`/bookings/pnr/${clean}`);
-      setPnrData(pnrRes);
-
-      const paxCoach = pnrRes.passengers[0]?.coach || 'B2';
-      setSelectedCoach(paxCoach);
-      setSelectedStation(pnrRes.sourceCode);
-      setStationConfirmed(false);
-
-      const pos = await loadCoachAndMap(pnrRes.trainNumber, pnrRes.sourceCode, paxCoach, accessibleOnly, indoorFromNode);
-      if (!hasCustomLocation) {
-        setUserLat(Number((pos.station.latitude - 0.012).toFixed(5)));
-        setUserLon(Number((pos.station.longitude - 0.008).toFixed(5)));
-        setGpsStatus(`Starting coordinates initialized ~1.5 km from ${pos.station.name}. You can change your location or switch stations anytime.`);
-      }
-    } catch (err) {
-      setPnrError(err instanceof Error ? err.message : 'Unable to find PNR');
-      setPnrData(null);
-      setCoachData(null);
-    } finally {
-      setPnrLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    const urlPnr = searchParams.get('pnr');
-    if (urlPnr && /^\d{10}$/.test(urlPnr)) {
-      handleLookupPnr(urlPnr);
+    if (urlTrain) {
+      setActiveTrainNum(urlTrain);
+      if (urlStation) setSelectedStation(urlStation);
+      if (urlCoach) setSelectedCoach(urlCoach);
+      loadCoachAndMap(urlTrain, urlStation, urlCoach, false, 'ENTRANCE_MAIN', 'outside', 'TOILET_MAIN').then(
+        (res) => {
+          const latOut = Number((res.station.latitude - 0.012).toFixed(5));
+          const lonOut = Number((res.station.longitude - 0.008).toFixed(5));
+          setUserLat(latOut);
+          setUserLon(lonOut);
+          prevIsInsideRef.current = false;
+          setNavMode('outside');
+        }
+      ).catch(() => {});
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleConfirmStation = async (stationCode: string) => {
-    if (!pnrData) return;
+  // Cleanup GPS watcher on unmount
+  useEffect(() => {
+    return () => {
+      if (gpsWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      }
+    };
+  }, []);
+
+  const distanceMeters = coachData
+    ? haversineMeters(userLat, userLon, coachData.station.latitude, coachData.station.longitude)
+    : 1500;
+  const isInsideStation = distanceMeters <= 250;
+
+  // Automatic switching between Outside Station (<-- >250m) and Coach Position (<-- <=250m)
+  useEffect(() => {
+    if (!coachData) return;
+
+    if (prevIsInsideRef.current === null) {
+      prevIsInsideRef.current = isInsideStation;
+      setNavMode(isInsideStation ? 'coach' : 'outside');
+      return;
+    }
+
+    if (prevIsInsideRef.current !== isInsideStation) {
+      prevIsInsideRef.current = isInsideStation;
+      if (isInsideStation) {
+        setNavMode('coach');
+        setAutoSwitchNotice(
+          `You entered ${coachData.station.name} (${coachData.station.code}) — Coach Position navigation started automatically.`
+        );
+        if (activeTrainNum) {
+          loadCoachAndMap(
+            activeTrainNum,
+            coachData.station.code,
+            selectedCoach,
+            accessibleOnly,
+            indoorFromNode,
+            'coach',
+            indoorTargetNode
+          ).catch(() => {});
+        }
+      } else {
+        setNavMode('outside');
+        setAutoSwitchNotice(
+          `You are outside ${coachData.station.name} (${coachData.station.code}) — Outside Station navigation opened automatically.`
+        );
+      }
+    }
+  }, [
+    isInsideStation,
+    coachData,
+    activeTrainNum,
+    selectedCoach,
+    accessibleOnly,
+    indoorFromNode,
+    indoorTargetNode,
+    loadCoachAndMap,
+  ]);
+
+  const handleSelectNavMode = async (mode: CoachNavMode) => {
+    setNavMode(mode);
+    setAutoSwitchNotice('');
+    if (activeTrainNum && coachData) {
+      await loadCoachAndMap(
+        activeTrainNum,
+        coachData.station.code,
+        selectedCoach,
+        accessibleOnly,
+        indoorFromNode,
+        mode,
+        indoorTargetNode
+      );
+    }
+  };
+
+  const handleSwitchStation = async (stationCode: string) => {
+    if (!activeTrainNum) return;
     setSelectedStation(stationCode);
-    // Preserve passenger's current location when switching stations so distance, bearing & 3D map update accurately
-    await loadCoachAndMap(pnrData.trainNumber, stationCode, selectedCoach, accessibleOnly, indoorFromNode);
-    setStationConfirmed(true);
+    await loadCoachAndMap(
+      activeTrainNum,
+      stationCode,
+      selectedCoach,
+      accessibleOnly,
+      indoorFromNode,
+      navMode,
+      indoorTargetNode
+    );
   };
 
   const handleChangeIndoorFromNode = async (nodeId: string) => {
     setIndoorFromNode(nodeId);
-    if (pnrData && selectedStation) {
-      await loadCoachAndMap(pnrData.trainNumber, selectedStation, selectedCoach, accessibleOnly, nodeId);
+    if (activeTrainNum && selectedStation) {
+      await loadCoachAndMap(
+        activeTrainNum,
+        selectedStation,
+        selectedCoach,
+        accessibleOnly,
+        nodeId,
+        navMode,
+        indoorTargetNode
+      );
+    }
+  };
+
+  const handleChangeIndoorTargetNode = async (nodeId: string) => {
+    setIndoorTargetNode(nodeId);
+    if (activeTrainNum && selectedStation) {
+      await loadCoachAndMap(
+        activeTrainNum,
+        selectedStation,
+        selectedCoach,
+        accessibleOnly,
+        indoorFromNode,
+        'indoor',
+        nodeId
+      );
     }
   };
 
   const handleToggleAccessible = async (val: boolean) => {
     setAccessibleOnly(val);
-    if (pnrData && selectedStation) {
-      await loadCoachAndMap(pnrData.trainNumber, selectedStation, selectedCoach, val, indoorFromNode);
+    if (activeTrainNum && selectedStation) {
+      await loadCoachAndMap(
+        activeTrainNum,
+        selectedStation,
+        selectedCoach,
+        val,
+        indoorFromNode,
+        navMode,
+        indoorTargetNode
+      );
     }
   };
 
@@ -192,11 +388,15 @@ function CoachPositionContent() {
       if (mode === 'OUTSIDE') {
         setUserLat(Number((coachData.station.latitude - 0.012).toFixed(5)));
         setUserLon(Number((coachData.station.longitude - 0.008).toFixed(5)));
-        setGpsStatus(`Simulated outdoor location (~1.5 km SW of ${coachData.station.code}) — guiding to Station Main Gate.`);
+        setGpsStatus(
+          `Simulated outside location (~1.5 km SW of ${coachData.station.code}) — Outside Station navigation active.`
+        );
       } else {
         setUserLat(coachData.station.latitude);
         setUserLon(coachData.station.longitude);
-        setGpsStatus(`Passenger inside ${coachData.station.name} (${coachData.station.code}) — 3D Indoor Station Coach Guide active.`);
+        setGpsStatus(
+          `Entered ${coachData.station.name} (${coachData.station.code}) — Coach Position navigation active.`
+        );
       }
     },
     [coachData]
@@ -207,8 +407,11 @@ function CoachPositionContent() {
       setGpsStatus('Browser geolocation is unavailable on this device. Use location presets or coordinates.');
       return;
     }
-    setGpsStatus('Requesting GPS location permission...');
-    navigator.geolocation.getCurrentPosition(
+    setGpsStatus('Tracking live GPS location...');
+    if (gpsWatchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+    }
+    gpsWatchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         setHasCustomLocation(true);
         setUserLat(pos.coords.latitude);
@@ -222,54 +425,18 @@ function CoachPositionContent() {
     );
   };
 
-  const distanceMeters = coachData
-    ? haversineMeters(userLat, userLon, coachData.station.latitude, coachData.station.longitude)
-    : 1500;
-  const isInsideStation = distanceMeters <= 250;
-
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-[#0F2942] flex items-center gap-2">
-          <Compass className="h-6 w-6 text-[#EA580C]" /> Smart 3D Coach Position & Station Navigator
+          <Compass className="h-6 w-6 text-[#EA580C]" /> Smart 3D Coach Navigation
         </h1>
         <p className="text-sm text-slate-600">
-          Enter your PNR, choose your boarding station, and follow live 3D guidance from your location to the station gate and directly to your coach stopping spot.
+          Enter your PNR number to automatically detect your train and boarding station, then switch seamlessly between Outside Station, Indoor Facility Search, and Coach Position navigation.
         </p>
       </div>
 
-      {/* Progress Stepper */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className={`rs-card p-3.5 flex items-center gap-3 ${pnrData ? 'border-[#1B7A43] bg-emerald-50/40' : 'border-[#0F2942]'}`}>
-          <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ${pnrData ? 'bg-[#1B7A43]' : 'bg-[#0F2942]'}`}>
-            {pnrData ? '✓' : '1'}
-          </span>
-          <div>
-            <p className="text-xs font-bold text-[#0F2942]">Step 1: Enter PNR Number</p>
-            <p className="text-[11px] text-slate-600">{pnrData ? `PNR ${pnrData.pnrNumber} (${pnrData.trainNumber})` : 'Identify train & coach'}</p>
-          </div>
-        </div>
-        <div className={`rs-card p-3.5 flex items-center gap-3 ${stationConfirmed ? 'border-[#1B7A43] bg-emerald-50/40' : pnrData ? 'border-[#EA580C]' : 'opacity-60'}`}>
-          <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ${stationConfirmed ? 'bg-[#1B7A43]' : pnrData ? 'bg-[#EA580C]' : 'bg-slate-400'}`}>
-            {stationConfirmed ? '✓' : '2'}
-          </span>
-          <div>
-            <p className="text-xs font-bold text-[#0F2942]">Step 2: Choose Station</p>
-            <p className="text-[11px] text-slate-600">{stationConfirmed ? `${selectedStation} Selected` : 'Select boarding station'}</p>
-          </div>
-        </div>
-        <div className={`rs-card p-3.5 flex items-center gap-3 ${stationConfirmed ? 'border-[#0F2942]' : 'opacity-60'}`}>
-          <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ${stationConfirmed ? 'bg-[#0F2942]' : 'bg-slate-400'}`}>
-            3
-          </span>
-          <div>
-            <p className="text-xs font-bold text-[#0F2942]">Step 3: 3D Guided Navigation</p>
-            <p className="text-[11px] text-slate-600">{stationConfirmed ? (isInsideStation ? '3D Indoor Station Map' : '3D Road-to-Gate Map') : 'Awaiting station'}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* STEP 1: PNR FORM */}
+      {/* TOP PNR INPUT -> AUTO-LOADS TRAIN & STATION */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -280,7 +447,7 @@ function CoachPositionContent() {
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[230px]">
             <label htmlFor="pnr-coach-input" className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-              Step 1 — Enter 10-Digit PNR Number
+              Enter 10-Digit PNR Number (Auto-Searches Train & Station)
             </label>
             <input
               id="pnr-coach-input"
@@ -295,7 +462,7 @@ function CoachPositionContent() {
           </div>
           <button type="submit" disabled={pnrLoading} className="rs-btn-primary py-2.5">
             <FileSearch className="h-4 w-4" />
-            <span>{pnrLoading ? 'Verifying PNR...' : 'Verify PNR & Continue'}</span>
+            <span>{pnrLoading ? 'Searching PNR...' : 'Search PNR & Navigate'}</span>
           </button>
           <button
             type="button"
@@ -326,75 +493,155 @@ function CoachPositionContent() {
         )}
       </form>
 
-      {/* STEP 2: CHOOSE STATION */}
-      {pnrData && coachData && (
-        <div className="rs-card p-5 space-y-4 border-[#0F2942]/25">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-bold text-[#1B7A43]">
-                <CheckCircle2 className="h-4 w-4" />
-                <span>PNR {pnrData.pnrNumber} Verified · {pnrData.trainNumber} {pnrData.trainName}</span>
+      {/* AUTO-DETECTED TRAIN + STATION SUMMARY + 3 SUB-OPTIONS */}
+      {coachData && coachData.available && mapData && (
+        <div className="space-y-6">
+          {/* Train & Station Info Auto-Fetched from PNR */}
+          <div className="rs-card p-5 space-y-3 border-[#0F2942]/20">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#1B7A43]">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>
+                    {pnrData
+                      ? `PNR ${pnrData.pnrNumber} Verified · ${coachData.trainNumber} ${coachData.trainName}`
+                      : `${coachData.trainNumber} ${coachData.trainName}`}
+                  </span>
+                </div>
+                <p className="text-sm text-slate-600 mt-0.5">
+                  Station: <strong className="text-[#0F2942]">{coachData.station.name} ({coachData.station.code})</strong> · Platform:{' '}
+                  <strong className="text-[#1B7A43]">PF {coachData.station.expectedPlatform}</strong> · Coach:{' '}
+                  <strong className="text-[#EA580C]">{selectedCoach || coachData.highlightedCoach?.coachNumber || 'B2'}</strong>
+                  {pnrData?.passengers[0]?.berth ? ` · Berth ${pnrData.passengers[0].berth}` : ''}
+                </p>
               </div>
-              <p className="text-sm text-slate-600 mt-0.5">
-                Assigned Coach: <strong className="text-[#EA580C]">{selectedCoach}</strong> · Berth: <strong>{pnrData.passengers[0]?.berth || 'Confirmed'}</strong> · Date: {pnrData.journeyDate}
-              </p>
+              {pnrData && (
+                <span className="rounded bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                  {pnrData.mode}
+                </span>
+              )}
             </div>
-            <span className="rounded bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
-              {pnrData.mode}
-            </span>
-          </div>
 
-          <div>
-            <h2 className="text-sm font-bold text-[#0F2942] mb-2.5 flex items-center gap-1.5">
-              <MapPin className="h-4 w-4 text-[#EA580C]" />
-              Step 2 — Choose Your Boarding Station to Launch 3D Guidance
-            </h2>
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+              <span className="text-[11px] font-semibold uppercase text-slate-500 mr-1">Boarding Station:</span>
               {coachData.routeStations.map((st) => {
-                const active = stationConfirmed && selectedStation === st.code;
+                const active = (selectedStation || coachData.station.code) === st.code;
                 return (
                   <button
                     key={st.code}
                     type="button"
-                    onClick={() => handleConfirmStation(st.code)}
-                    className={`rounded-xl border p-3 text-left transition ${
+                    onClick={() => handleSwitchStation(st.code)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
                       active
-                        ? 'border-[#1B7A43] bg-emerald-50 ring-2 ring-[#1B7A43]/30'
-                        : 'border-slate-200 bg-white hover:border-[#0F2942] hover:bg-[#EEF4FA]'
+                        ? 'border-[#0F2942] bg-[#0F2942] text-white'
+                        : 'border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="rounded bg-[#0F2942] px-2 py-0.5 text-xs font-bold text-white">{st.code}</span>
-                      <span className="text-[11px] font-semibold text-[#1B7A43]">PF {st.platform}</span>
-                    </div>
-                    <p className="mt-1.5 font-bold text-sm text-[#0F2942] truncate">{st.name}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {st.departureTime ? `Dep ${st.departureTime}` : `Arr ${st.arrivalTime}`}
-                    </p>
+                    {st.code} (PF {st.platform})
                   </button>
                 );
               })}
             </div>
-
-            {!stationConfirmed && (
-              <div className="mt-3">
-                <button
-                  type="button"
-                  onClick={() => handleConfirmStation(selectedStation || pnrData.sourceCode)}
-                  className="rs-btn-accent text-xs"
-                >
-                  <Navigation className="h-3.5 w-3.5" /> Start 3D Guidance for {selectedStation || pnrData.sourceCode}
-                </button>
-              </div>
-            )}
           </div>
-        </div>
-      )}
 
-      {/* STEP 3: 3D GUIDED MAP + COACH FORMATION */}
-      {stationConfirmed && coachData && coachData.available && mapData && (
-        <div className="space-y-6">
+          {/* Auto-Switch Notification Banner */}
+          {autoSwitchNotice && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-[#1B7A43] flex items-center gap-2">
+              <Navigation className="h-4 w-4 shrink-0" />
+              <span>{autoSwitchNotice}</span>
+            </div>
+          )}
+
+          {/* 3 SUB-OPTIONS FOR COACH NAVIGATION */}
+          <div className="grid gap-3 sm:grid-cols-3" role="tablist" aria-label="Coach Navigation Sub-Options">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={navMode === 'outside'}
+              onClick={() => handleSelectNavMode('outside')}
+              className={`rounded-xl border p-4 text-left transition ${
+                navMode === 'outside'
+                  ? 'border-[#EA580C] bg-orange-50/70 ring-2 ring-[#EA580C]/25 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-[#0F2942]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F2942]">
+                  <MapPin className="h-4 w-4 text-[#EA580C]" />
+                  1. Outside Station
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    !isInsideStation ? 'bg-[#EA580C] text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {!isInsideStation ? `${(distanceMeters / 1000).toFixed(1)} km · Auto` : 'Road → Gate'}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Opens automatically outside the station and guides from your current location to Station Gate 1.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={navMode === 'indoor'}
+              onClick={() => handleSelectNavMode('indoor')}
+              className={`rounded-xl border p-4 text-left transition ${
+                navMode === 'indoor'
+                  ? 'border-[#0F2942] bg-[#EEF4FA] ring-2 ring-[#0F2942]/20 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-[#0F2942]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F2942]">
+                  <Search className="h-4 w-4 text-[#0284C7]" />
+                  2. Indoor Station
+                </span>
+                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                  Facility Search
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Search elevators, washrooms, waiting halls, food plaza & navigate from your indoor spot.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={navMode === 'coach'}
+              onClick={() => handleSelectNavMode('coach')}
+              className={`rounded-xl border p-4 text-left transition ${
+                navMode === 'coach'
+                  ? 'border-[#1B7A43] bg-emerald-50/70 ring-2 ring-[#1B7A43]/25 shadow-sm'
+                  : 'border-slate-200 bg-white hover:border-[#0F2942]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F2942]">
+                  <Train className="h-4 w-4 text-[#1B7A43]" />
+                  3. Coach Position
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    isInsideStation ? 'bg-[#1B7A43] text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {isInsideStation
+                    ? `Active · Coach ${selectedCoach || coachData.highlightedCoach?.coachNumber || 'B2'}`
+                    : `PF ${coachData.station.expectedPlatform} · Coach ${selectedCoach || coachData.highlightedCoach?.coachNumber || 'B2'}`}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Starts automatically inside the station and guides from your location right to your coach stopping zone.
+              </p>
+            </button>
+          </div>
+
           <CoachNavigator3D
+            navMode={navMode}
             stationCode={coachData.station.code}
             stationName={coachData.station.name}
             stationLat={coachData.station.latitude}
@@ -412,7 +659,9 @@ function CoachPositionContent() {
             isApproximate={mapData.isApproximate}
             accessibleOnly={accessibleOnly}
             indoorFromNode={indoorFromNode}
+            indoorTargetNode={indoorTargetNode}
             onChangeIndoorFromNode={handleChangeIndoorFromNode}
+            onChangeIndoorTargetNode={handleChangeIndoorTargetNode}
             onToggleAccessible={handleToggleAccessible}
             onSimulateLocation={handleSimulateLocation}
             onSetCoordinates={handleSetCoordinates}
@@ -420,24 +669,34 @@ function CoachPositionContent() {
             gpsStatus={gpsStatus}
           />
 
-          <CoachFormationView
-            trainNumber={coachData.trainNumber}
-            trainName={coachData.trainName}
-            stationCode={coachData.station.code}
-            stationName={coachData.station.name}
-            expectedPlatform={coachData.station.expectedPlatform}
-            rakeDirection={coachData.formation.rakeDirection}
-            isVerified={coachData.formation.isVerified}
-            sourceLabel={coachData.formation.sourceLabel}
-            coaches={coachData.coaches}
-            highlightedCoach={coachData.highlightedCoach}
-            onSelectCoach={(c) => {
-              setSelectedCoach(c);
-              if (pnrData) {
-                loadCoachAndMap(pnrData.trainNumber, coachData.station.code, c, accessibleOnly, indoorFromNode);
-              }
-            }}
-          />
+          {navMode === 'coach' && (
+            <CoachFormationView
+              trainNumber={coachData.trainNumber}
+              trainName={coachData.trainName}
+              stationCode={coachData.station.code}
+              stationName={coachData.station.name}
+              expectedPlatform={coachData.station.expectedPlatform}
+              rakeDirection={coachData.formation.rakeDirection}
+              isVerified={coachData.formation.isVerified}
+              sourceLabel={coachData.formation.sourceLabel}
+              coaches={coachData.coaches}
+              highlightedCoach={coachData.highlightedCoach}
+              onSelectCoach={(c) => {
+                setSelectedCoach(c);
+                if (activeTrainNum) {
+                  loadCoachAndMap(
+                    activeTrainNum,
+                    coachData.station.code,
+                    c,
+                    accessibleOnly,
+                    indoorFromNode,
+                    navMode,
+                    indoorTargetNode
+                  );
+                }
+              }}
+            />
+          )}
         </div>
       )}
     </div>
@@ -446,8 +705,8 @@ function CoachPositionContent() {
 
 export default function CoachPositionPage() {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-8">Loading 3D coach navigator...</div>}>
-      <CoachPositionContent />
+    <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-8">Loading 3D coach navigation...</div>}>
+      <CoachNavigationContent />
     </Suspense>
   );
 }

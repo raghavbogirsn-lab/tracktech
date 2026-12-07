@@ -331,7 +331,7 @@ function PassengerDashboardContent() {
                       href={`/coach-position?train=${data.upcomingJourney.train.trainNumber}&station=${data.upcomingJourney.boardingStation.code}&coach=${data.upcomingJourney.coachNumber || 'B2'}`}
                       className="rs-btn-green text-xs"
                     >
-                      Find My Coach
+                      Coach Navigation
                     </Link>
                     <Link href={`/station-navigation?station=${data.upcomingJourney.boardingStation.code}`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#0F2942]">
                       Navigate Station
