@@ -316,7 +316,7 @@ export function CoachNavigator3D({
 
     const cam = { yaw, pitch, zoom, cx: width / 2, cy: height * 0.56 };
 
-    if (!isInsideStation) {
+    if (navMode === 'outside') {
       // ================================================
       // 3D OUTDOOR APPROACH MAP (Dynamic Direction & Distance)
       // ================================================
@@ -520,8 +520,10 @@ export function CoachNavigator3D({
         { id: 'TICKET_HALL', x: 190, y: 200, w: 46, d: 36, h: 28, top: '#0F2942', label: 'TICKETS' },
         { id: 'WAITING_HALL', x: 320, y: 200, w: 50, d: 36, h: 28, top: '#173C5E', label: 'WAITING' },
         { id: 'FOOD_COURT', x: 460, y: 200, w: 50, d: 36, h: 28, top: '#F59E0B', label: 'FOOD' },
+        { id: 'TOILET_MAIN', x: 600, y: 200, w: 42, d: 34, h: 28, top: '#0D9488', label: 'WASHROOM' },
         { id: 'ENTRANCE_EAST', x: 920, y: 260, w: 34, d: 34, h: 32, top: '#1B7A43', label: 'EAST GATE' },
         { id: 'LIFT_WEST', x: 280, y: 310, w: 30, d: 30, h: 46, top: '#0284C7', label: 'LIFT W' },
+        { id: 'STAIRS_WEST', x: 340, y: 310, w: 26, d: 26, h: 34, top: '#64748B', label: 'STAIRS' },
         { id: 'ESCALATOR_CENTRAL', x: 520, y: 310, w: 34, d: 30, h: 42, top: '#0EA5E9', label: 'ESCALATOR' },
         { id: 'LIFT_EAST', x: 740, y: 310, w: 30, d: 30, h: 46, top: '#0284C7', label: 'LIFT E' },
       ];
@@ -529,17 +531,18 @@ export function CoachNavigator3D({
       for (const b of concourseBlocks) {
         const c = mapCoord(b.x, b.y, 0);
         const isStart = b.id === indoorFromNode;
+        const isTargetFac = navMode === 'indoor' && b.id === indoorTargetNode;
         draw3DBox(
           ctx,
           c,
           b.w,
           b.d,
-          isStart ? b.h + 10 : b.h,
+          isStart || isTargetFac ? b.h + 12 : b.h,
           {
-            top: isStart ? '#2563EB' : b.top,
-            left: '#1E293B',
-            right: '#0F172A',
-            stroke: isStart ? '#93C5FD' : '#FFFFFF',
+            top: isTargetFac ? '#EA580C' : isStart ? '#2563EB' : b.top,
+            left: isTargetFac ? '#C2410C' : '#1E293B',
+            right: isTargetFac ? '#9A3412' : '#0F172A',
+            stroke: isTargetFac ? '#FFF7ED' : isStart ? '#93C5FD' : '#FFFFFF',
           },
           cam
         );
@@ -564,7 +567,7 @@ export function CoachNavigator3D({
 
       visibleCoaches.forEach((coach, idx) => {
         const cx3 = mapCoord(startX + idx * stepX, targetPfY - 12, 10);
-        const isTarget = targetCoach?.coachNumber === coach.coachNumber;
+        const isTarget = navMode === 'coach' && targetCoach?.coachNumber === coach.coachNumber;
         if (isTarget) targetCoachCenter = cx3;
 
         draw3DBox(
@@ -591,7 +594,7 @@ export function CoachNavigator3D({
         return mapCoord(s.x, s.y, nodeZ);
       });
 
-      if (targetCoachCenter) {
+      if (navMode === 'coach' && targetCoachCenter) {
         indoorPts.push({ x: (targetCoachCenter as Point3D).x, y: (targetCoachCenter as Point3D).y + 18, z: 14 });
       }
 
@@ -631,7 +634,7 @@ export function CoachNavigator3D({
         ctx.stroke();
       }
 
-      if (targetCoachCenter) {
+      if (navMode === 'coach' && targetCoachCenter) {
         const cp = project3D(
           { x: (targetCoachCenter as Point3D).x, y: (targetCoachCenter as Point3D).y, z: 54 },
           cam.yaw,
@@ -648,12 +651,27 @@ export function CoachNavigator3D({
         ctx.fillText(`COACH ${targetCoach?.coachNumber} STOPS HERE`, cp.sx, cp.sy - 5);
       }
 
+      if (navMode === 'indoor' && activeTargetNode) {
+        const target3 = mapCoord(activeTargetNode.x, activeTargetNode.y, 58);
+        const tp = project3D(target3, cam.yaw, cam.pitch, cam.zoom, cam.cx, cam.cy);
+        const destText = `DEST: ${activeTargetNode.label}`.slice(0, 28);
+        const badgeW = Math.min(200, Math.max(120, destText.length * 7 + 18));
+        ctx.fillStyle = '#EA580C';
+        ctx.fillRect(tp.sx - badgeW / 2, tp.sy - 22, badgeW, 22);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(destText, tp.sx, tp.sy - 7);
+      }
+
       for (const b of concourseBlocks) {
         const p = project3D(mapCoord(b.x, b.y, b.h + 12), cam.yaw, cam.pitch, cam.zoom, cam.cx, cam.cy);
-        ctx.fillStyle = b.id === indoorFromNode ? '#1D4ED8' : 'rgba(15, 41, 66, 0.85)';
+        const isStart = b.id === indoorFromNode;
+        const isTargetFac = navMode === 'indoor' && b.id === indoorTargetNode;
+        ctx.fillStyle = isTargetFac ? '#EA580C' : isStart ? '#1D4ED8' : 'rgba(15, 41, 66, 0.85)';
         ctx.font = 'bold 9.5px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(b.id === indoorFromNode ? `YOU (${b.label})` : b.label, p.sx, p.sy);
+        ctx.fillText(isStart ? `YOU (${b.label})` : b.label, p.sx, p.sy);
       }
     }
 
@@ -668,9 +686,11 @@ export function CoachNavigator3D({
     ctx.fillStyle = '#93C5FD';
     ctx.font = '10px sans-serif';
     ctx.fillText(
-      (isInsideStation
-        ? `Indoor Start: ${indoorFromNode} → Coach ${targetCoach?.coachNumber || 'Zone'}`
-        : `GPS: ${userLat.toFixed(4)}, ${userLon.toFixed(4)} (${bearing.cardinal} ${bearing.degrees}°)`
+      (navMode === 'outside'
+        ? `GPS: ${userLat.toFixed(4)}, ${userLon.toFixed(4)} (${bearing.cardinal} ${bearing.degrees}°)`
+        : navMode === 'indoor'
+          ? `Indoor: ${indoorFromNode} → ${activeTargetNode?.label || indoorTargetNode}`
+          : `Coach Nav: ${indoorFromNode} → Coach ${targetCoach?.coachNumber || 'Zone'}`
       ).slice(0, 44),
       20,
       46
@@ -678,6 +698,7 @@ export function CoachNavigator3D({
 
     ctx.restore();
   }, [
+    navMode,
     yaw,
     pitch,
     zoom,
@@ -695,6 +716,8 @@ export function CoachNavigator3D({
     targetCoach,
     route,
     indoorFromNode,
+    indoorTargetNode,
+    activeTargetNode,
     animProgress,
     walkingDemo,
   ]);
