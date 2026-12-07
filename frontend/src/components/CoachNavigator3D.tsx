@@ -11,11 +11,14 @@ import {
   ZoomIn,
   ZoomOut,
   MapPin,
+  Search,
   Train,
   AlertTriangle,
 } from 'lucide-react';
 import type { CoachItem } from '@/components/CoachFormationView';
 import type { IndoorEdge, IndoorNode, IndoorRoute } from '@/components/StationIndoorMap';
+
+export type CoachNavMode = 'outside' | 'indoor' | 'coach';
 
 export interface LocationPreset {
   label: string;
@@ -24,7 +27,28 @@ export interface LocationPreset {
   note: string;
 }
 
+const FACILITY_SYNONYMS: Record<string, string[]> = {
+  LIFT: ['elevator', 'elivator', 'lift', 'wheelchair', 'fob lift', 'accessible'],
+  TOILET: ['washroom', 'toilet', 'restroom', 'bathroom', 'wc', 'loo', 'sanitation'],
+  FOOD_OUTLET: ['food', 'catering', 'snack', 'meal', 'water', 'drinking water', 'plaza', 'restaurant', 'tea', 'coffee'],
+  WAITING_ROOM: ['waiting', 'lounge', 'ac hall', 'rest', 'seating', 'water'],
+  TICKET_COUNTER: ['ticket', 'prs', 'booking', 'counter', 'unreserved', 'enquiry', 'help'],
+  ESCALATOR: ['escalator', 'moving stairs', 'fob'],
+  FOB: ['stairs', 'staircase', 'foot over bridge', 'bridge', 'fob'],
+  ENTRANCE: ['gate', 'entrance', 'exit', 'main gate', 'concourse'],
+  PLATFORM: ['platform', 'pf', 'track', 'boarding'],
+};
+
+const FACILITY_CATEGORIES = [
+  { id: 'ALL', label: 'All Facilities' },
+  { id: 'ELEVATOR', label: 'Elevators / Lifts' },
+  { id: 'WASHROOM', label: 'Washrooms' },
+  { id: 'WAITING_FOOD', label: 'Waiting & Food' },
+  { id: 'PLATFORMS_GATES', label: 'Gates & Platforms' },
+] as const;
+
 interface Props {
+  navMode: CoachNavMode;
   stationCode: string;
   stationName: string;
   stationLat: number;
@@ -42,7 +66,9 @@ interface Props {
   isApproximate: boolean;
   accessibleOnly: boolean;
   indoorFromNode: string;
+  indoorTargetNode: string;
   onChangeIndoorFromNode: (nodeId: string) => void;
+  onChangeIndoorTargetNode: (nodeId: string) => void;
   onToggleAccessible: (val: boolean) => void;
   onSimulateLocation: (mode: 'OUTSIDE' | 'INSIDE') => void;
   onSetCoordinates: (lat: number, lon: number, statusText: string) => void;
@@ -148,6 +174,7 @@ const CITY_PRESETS: LocationPreset[] = [
 ];
 
 export function CoachNavigator3D({
+  navMode,
   stationCode,
   stationName,
   stationLat,
@@ -164,7 +191,9 @@ export function CoachNavigator3D({
   isApproximate,
   accessibleOnly,
   indoorFromNode,
+  indoorTargetNode,
   onChangeIndoorFromNode,
+  onChangeIndoorTargetNode,
   onToggleAccessible,
   onSimulateLocation,
   onSetCoordinates,
@@ -182,6 +211,39 @@ export function CoachNavigator3D({
 
   const [customLat, setCustomLat] = useState(String(userLat));
   const [customLon, setCustomLon] = useState(String(userLon));
+  const [facilityQuery, setFacilityQuery] = useState('');
+  const [facilityCategory, setFacilityCategory] = useState<(typeof FACILITY_CATEGORIES)[number]['id']>('ALL');
+
+  const filteredFacilities = useMemo(() => {
+    const q = facilityQuery.trim().toLowerCase();
+    return nodes.filter((n) => {
+      if (facilityCategory === 'ELEVATOR' && n.type !== 'LIFT' && n.type !== 'ESCALATOR') return false;
+      if (facilityCategory === 'WASHROOM' && n.type !== 'TOILET') return false;
+      if (
+        facilityCategory === 'WAITING_FOOD' &&
+        n.type !== 'WAITING_ROOM' &&
+        n.type !== 'FOOD_OUTLET' &&
+        n.type !== 'TICKET_COUNTER'
+      ) {
+        return false;
+      }
+      if (facilityCategory === 'PLATFORMS_GATES' && n.type !== 'PLATFORM' && n.type !== 'ENTRANCE') return false;
+
+      if (!q) return true;
+      const syns = FACILITY_SYNONYMS[n.type] || [];
+      return (
+        n.label.toLowerCase().includes(q) ||
+        n.type.toLowerCase().includes(q) ||
+        n.floor.toLowerCase().includes(q) ||
+        syns.some((s) => s.includes(q) || q.includes(s))
+      );
+    });
+  }, [nodes, facilityQuery, facilityCategory]);
+
+  const activeTargetNode = useMemo(
+    () => nodes.find((n) => n.id === indoorTargetNode) || null,
+    [nodes, indoorTargetNode]
+  );
 
   useEffect(() => {
     setCustomLat(userLat.toFixed(5));
