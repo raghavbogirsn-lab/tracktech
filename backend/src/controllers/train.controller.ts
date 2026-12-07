@@ -55,12 +55,27 @@ export const trainController = {
       const initial = await trainService.getLiveTracking(id);
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
+      if (!process.env.VERCEL) {
+        res.setHeader('Connection', 'keep-alive');
+      }
       res.flushHeaders?.();
+
+      const payload = JSON.stringify({
+        event: 'TRAIN_LIVE_UPDATE',
+        trainNumber: initial.train.trainNumber,
+        data: initial,
+      });
+
+      if (process.env.VERCEL) {
+        // Serverless functions cannot hold open infinite sockets; guide EventSource to cleanly re-poll every 10s.
+        res.write(`retry: 10000\nevent: TRAIN_LIVE_UPDATE\ndata: ${payload}\n\n`);
+        res.end();
+        return;
+      }
 
       const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       realtimeHub.registerSseClient(clientId, res, { trainNumber: initial.train.trainNumber });
-      res.write(`event: TRAIN_LIVE_UPDATE\ndata: ${JSON.stringify({ event: 'TRAIN_LIVE_UPDATE', trainNumber: initial.train.trainNumber, data: initial })}\n\n`);
+      res.write(`event: TRAIN_LIVE_UPDATE\ndata: ${payload}\n\n`);
     } catch (err) {
       next(err);
     }
