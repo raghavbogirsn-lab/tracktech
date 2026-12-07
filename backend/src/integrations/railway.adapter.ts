@@ -183,8 +183,12 @@ export async function fetchPnrStatus(pnrNumber: string): Promise<PnrStatusResult
     };
   }
 
-  // 2. If authorized PNR_API_KEY is missing, return a clearly labeled integration-ready demo sample ONLY for demo PNR 1234567890
-  if (!integrationAvailability.pnrEnquiry && pnrNumber === '1234567890') {
+  // 2. If authorized PNR_API_KEY is missing, return a clearly labeled integration-ready demo sample
+  //    for demo PNR 1234567890 (and 2451893201 when running in public read-only catalog mode without DATABASE_URL).
+  if (
+    !integrationAvailability.pnrEnquiry &&
+    (pnrNumber === '1234567890' || (!env.DATABASE_URL && pnrNumber === '2451893201'))
+  ) {
     return {
       pnrNumber,
       mode: 'INTEGRATION_READY_DEMO',

@@ -104,8 +104,9 @@ function CoachNavigationContent() {
   const prevIsInsideRef = useRef<boolean | null>(null);
   const lastAutoPnrRef = useRef<string>('');
   const gpsWatchIdRef = useRef<number | null>(null);
+  const loadSeqRef = useRef<number>(0);
 
-  const loadCoachAndMap = useCallback(
+  const fetchCoachAndMap = useCallback(
     async (
       trainNum: string,
       stCode: string,
@@ -119,11 +120,18 @@ function CoachNavigationContent() {
       if (stCode) qs.set('station', stCode);
       if (coachNum) qs.set('coach', coachNum);
 
-      const res = await apiFetch<CoachPosResponse>(
-        `/trains/${encodeURIComponent(trainNum)}/coach-position?${qs.toString()}`
-      );
-      setCoachData(res);
+      const coachEndpoint = `/trains/${encodeURIComponent(trainNum)}/coach-position?${qs.toString()}`;
 
+      if (mode === 'indoor' && stCode) {
+        const mapEndpoint = `/stations/${encodeURIComponent(stCode)}/map?from=${encodeURIComponent(fromNodeId)}&to=${encodeURIComponent(targetFacilityId)}&accessible=${accOnly}`;
+        const [res, navRes] = await Promise.all([
+          apiFetch<CoachPosResponse>(coachEndpoint),
+          apiFetch<StationMapResponse>(mapEndpoint),
+        ]);
+        return { res, navRes };
+      }
+
+      const res = await apiFetch<CoachPosResponse>(coachEndpoint);
       const pfNum = Number(res.station.expectedPlatform || '1');
       const targetPfNode = pfNum >= 4 ? 'PF_4' : pfNum === 3 ? 'PF_3' : pfNum === 2 ? 'PF_2' : 'PF_1';
       const destinationNode = mode === 'indoor' ? targetFacilityId : targetPfNode;
@@ -131,10 +139,38 @@ function CoachNavigationContent() {
       const navRes = await apiFetch<StationMapResponse>(
         `/stations/${encodeURIComponent(res.station.code)}/map?from=${encodeURIComponent(fromNodeId)}&to=${encodeURIComponent(destinationNode)}&accessible=${accOnly}`
       );
-      setMapData(navRes);
-      return res;
+      return { res, navRes };
     },
     []
+  );
+
+  const loadCoachAndMap = useCallback(
+    async (
+      trainNum: string,
+      stCode: string,
+      coachNum: string,
+      accOnly: boolean,
+      fromNodeId: string,
+      mode: CoachNavMode,
+      targetFacilityId: string
+    ) => {
+      const seq = ++loadSeqRef.current;
+      const { res, navRes } = await fetchCoachAndMap(
+        trainNum,
+        stCode,
+        coachNum,
+        accOnly,
+        fromNodeId,
+        mode,
+        targetFacilityId
+      );
+      if (seq === loadSeqRef.current) {
+        setCoachData(res);
+        setMapData(navRes);
+      }
+      return res;
+    },
+    [fetchCoachAndMap]
   );
 
   const handleLookupPnr = useCallback(
@@ -149,17 +185,11 @@ function CoachNavigationContent() {
       setPnrLoading(true);
       setPnrError('');
       try {
+        const seq = ++loadSeqRef.current;
         const pnrRes = await apiFetch<PnrLookupData>(`/bookings/pnr/${clean}`);
-        setPnrData(pnrRes);
-
         const paxCoach = pnrRes.passengers[0]?.coach || 'B2';
-        setActiveTrainNum(pnrRes.trainNumber);
-        setSelectedCoach(paxCoach);
-        setSelectedStation(pnrRes.sourceCode);
 
-        const currentLat = userLat;
-        const currentLon = userLon;
-        const res = await loadCoachAndMap(
+        const { res, navRes } = await fetchCoachAndMap(
           pnrRes.trainNumber,
           pnrRes.sourceCode,
           paxCoach,
@@ -169,22 +199,35 @@ function CoachNavigationContent() {
           indoorTargetNode
         );
 
-        let evalLat = currentLat;
-        let evalLon = currentLon;
+        if (seq !== loadSeqRef.current) return;
+
+        let evalLat = userLat;
+        let evalLon = userLon;
         if (!hasCustomLocation) {
           evalLat = Number((res.station.latitude - 0.012).toFixed(5));
           evalLon = Number((res.station.longitude - 0.008).toFixed(5));
+        }
+
+        const initialDist = haversineMeters(evalLat, evalLon, res.station.latitude, res.station.longitude);
+        const initialInside = initialDist <= 250;
+        const initialMode: CoachNavMode = initialInside ? 'coach' : 'outside';
+
+        // Set ref before committing React state so zone auto-switch effect matches cleanly
+        prevIsInsideRef.current = initialInside;
+
+        setPnrData(pnrRes);
+        setActiveTrainNum(pnrRes.trainNumber);
+        setSelectedCoach(paxCoach);
+        setSelectedStation(pnrRes.sourceCode);
+        if (!hasCustomLocation) {
           setUserLat(evalLat);
           setUserLon(evalLon);
           setGpsStatus(
             `Starting outside ${res.station.name} (~1.5 km SW). Outside Station navigation opened automatically.`
           );
         }
-
-        const initialDist = haversineMeters(evalLat, evalLon, res.station.latitude, res.station.longitude);
-        const initialInside = initialDist <= 250;
-        const initialMode: CoachNavMode = initialInside ? 'coach' : 'outside';
-        prevIsInsideRef.current = initialInside;
+        setCoachData(res);
+        setMapData(navRes);
         setNavMode(initialMode);
         setAutoSwitchNotice(
           initialInside
@@ -199,7 +242,7 @@ function CoachNavigationContent() {
         setPnrLoading(false);
       }
     },
-    [accessibleOnly, hasCustomLocation, indoorFromNode, indoorTargetNode, loadCoachAndMap, navMode, userLat, userLon]
+    [accessibleOnly, fetchCoachAndMap, hasCustomLocation, indoorFromNode, indoorTargetNode, navMode, userLat, userLon]
   );
 
   // Auto-search when user enters all 10 digits of PNR
